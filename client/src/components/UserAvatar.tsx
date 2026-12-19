@@ -133,51 +133,25 @@ export function UserAvatar({
   const clipId = `cm-av-${safeId}-${size}`;
 
   if (role === 'admin') {
+    const words = (fullName || 'Teacher')
+      .trim()
+      .split(/\s+/)
+      .filter((w) => !/^(prof|dr|mr|mrs|ms)\.?$/i.test(w));
+    const letter = ((words[0] || fullName || 'T')[0] || 'T').toUpperCase();
     return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
+      <div
         role="img"
         aria-label={`${fullName} (Teacher)`}
-        className={`shrink-0 rounded-full ${className}`}
+        className={`flex shrink-0 items-center justify-center rounded-full bg-[#1A73E8] font-semibold text-white shadow-xs select-none ${className}`}
+        style={{
+          width: size,
+          height: size,
+          fontSize: Math.max(12, Math.round(size * 0.44)),
+          lineHeight: 1,
+        }}
       >
-        <defs>
-          <clipPath id={clipId}>
-            <circle cx="32" cy="32" r="30" />
-          </clipPath>
-        </defs>
-        <circle cx="32" cy="32" r="31" fill="#E8F0FE" stroke="#C2D7FB" strokeWidth="2" />
-        <g clipPath={`url(#${clipId})`}>
-          {/* Shoulders & crisp blue blazer */}
-          <path d="M10 64C10 50 19.5 43 32 43C44.5 43 54 50 54 64H10Z" fill="#1A73E8" />
-          {/* White shirt collar V */}
-          <path d="M26 43L32 54L38 43H26Z" fill="#FFFFFF" />
-          {/* Neck */}
-          <rect x="27.5" y="36.5" width="9" height="8" rx="3" fill="#E8B892" />
-          {/* Hair back */}
-          <ellipse cx="32" cy="24" rx="14.5" ry="13.5" fill="#1E293B" />
-          {/* Head */}
-          <ellipse cx="32" cy="28" rx="12" ry="13" fill="#F1C6A1" />
-          {/* Hair front sweep */}
-          <path
-            d="M19.5 26C19.5 17 25 13 32.5 13C40 13 44.5 17.5 44.5 24.5C41.5 21 37 19.5 31.5 19.5C26 19.5 22 22 19.5 26Z"
-            fill="#1E293B"
-          />
-          {/* Friendly glasses */}
-          <rect x="22.8" y="25.5" width="7.2" height="5.2" rx="2.2" stroke="#1557B0" strokeWidth="1.6" fill="#FFFFFF" fillOpacity="0.4" />
-          <rect x="34" y="25.5" width="7.2" height="5.2" rx="2.2" stroke="#1557B0" strokeWidth="1.6" fill="#FFFFFF" fillOpacity="0.4" />
-          <line x1="30" y1="28" x2="34" y2="28" stroke="#1557B0" strokeWidth="1.6" />
-          {/* Eyes & warm smile */}
-          <circle cx="26.4" cy="28.1" r="1.4" fill="#1E293B" />
-          <circle cx="37.6" cy="28.1" r="1.4" fill="#1E293B" />
-          <path d="M28 34C29.4 35.8 34.6 35.8 36 34" stroke="#7C4A2D" strokeWidth="1.8" strokeLinecap="round" />
-          {/* Small green live-teacher code pin */}
-          <circle cx="43.5" cy="54" r="4.2" fill="#34A853" stroke="#FFFFFF" strokeWidth="1.6" />
-        </g>
-      </svg>
+        {letter}
+      </div>
     );
   }
 

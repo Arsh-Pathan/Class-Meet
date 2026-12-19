@@ -5,19 +5,12 @@
   <p><strong>A simple, self-hosted live Python coding classroom inspired by Google Meet</strong></p>
 
   <p>
-    Built for <strong>DPES &amp; AI &amp; ML Club</strong> live lectures &nbsp;•&nbsp;
     <a href="https://meet.arsh-io.info"><strong>meet.arsh-io.info</strong></a> &nbsp;•&nbsp;
     Powered by
     <a href="https://code-host.online">
       <img src="./client/public/assets/codehost-icon.png" alt="Code Host" width="16" height="16" valign="middle" />
       <strong>Code Host</strong>
     </a>
-  </p>
-
-  <p>
-    <img src="./client/public/assets/dpes-logo.png" alt="DPES Logo" height="36" />
-    &nbsp;&nbsp;&nbsp;
-    <img src="./client/public/assets/aiml-club-logo.png" alt="AI & ML Club Logo" height="40" />
   </p>
 </div>
 
