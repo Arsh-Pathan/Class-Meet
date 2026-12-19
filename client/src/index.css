@@ -41,6 +41,8 @@
   select,
   summary {
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   button:disabled {
@@ -50,6 +52,32 @@
   :focus-visible {
     outline: 2.5px solid var(--cm-primary);
     outline-offset: 2px;
+  }
+}
+
+/* Mobile safe-area & smooth scrolling helpers */
+.cm-safe-bottom {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+
+.cm-safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.cm-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.cm-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em);
   }
 }
 

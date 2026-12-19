@@ -403,6 +403,9 @@ export function useWebRTC({
 
       const videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
+        if ('contentHint' in videoTrack) {
+          videoTrack.contentHint = 'detail';
+        }
         videoTrack.onended = () => {
           stopScreenShare();
         };

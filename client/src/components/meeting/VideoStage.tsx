@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Hand, Mic, MicOff, MonitorUp, Presentation } from 'lucide-react';
+import { Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Presentation } from 'lucide-react';
 import { UserAvatar } from '../UserAvatar';
 import type { AnnotationItem, AnnotationTool, RoomParticipant } from '../../types';
 import { AnnotationCanvas, type RemotePointer } from './AnnotationCanvas';
@@ -77,6 +77,23 @@ export function VideoStage(props: VideoStageProps) {
     width: number;
     height: number;
   }>({ left: 0, top: 0, width: 0, height: 0 });
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const toggleStageFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  };
 
   const hasPresentation = Boolean(screenStream) || whiteboardActive;
 
@@ -221,6 +238,21 @@ export function VideoStage(props: VideoStageProps) {
                   ? 'You are presenting your screen'
                   : `${screenSharerName || 'Teacher'} is presenting`}
             </div>
+
+            {/* Expand / Fullscreen button (especially handy on mobile) */}
+            <button
+              type="button"
+              onClick={toggleStageFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'View fullscreen'}
+              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              className="absolute top-3 right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/92 text-slate-700 shadow-xs backdrop-blur-md transition-colors hover:bg-white hover:text-[#1A73E8]"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
           </>
         ) : (
           /* No screen share active — Clean Google Meet style Tile Grid (fits viewport cleanly, zero clipping) */
@@ -320,9 +352,9 @@ export function VideoStage(props: VideoStageProps) {
 
       {/* Compact Filmstrip when presenting */}
       {hasPresentation && participants.length > 0 && (
-        <div className="cm-scroll-light flex h-[92px] shrink-0 gap-2 overflow-x-auto pb-0.5">
+        <div className="cm-no-scrollbar flex h-[76px] shrink-0 snap-x snap-mandatory gap-2 overflow-x-auto pb-0.5 sm:h-[92px]">
           {participants.slice(0, 12).map((p) => (
-            <div key={p.socketId} className="w-[156px] shrink-0">
+            <div key={p.socketId} className="w-[126px] shrink-0 snap-start sm:w-[156px]">
               <ParticipantTile
                 compact
                 participant={p}

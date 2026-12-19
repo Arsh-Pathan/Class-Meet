@@ -570,7 +570,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#F8FAFC] text-slate-900">
       {/* Slim, Clean Google-Meet Top Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 sm:px-5">
+      <header className="cm-safe-top flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 py-1.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           <ClassMateLogo size={28} showWordmark={false} />
           <h1 className="truncate text-sm font-bold text-slate-900 sm:text-[15px]">
@@ -733,43 +733,51 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
           </div>
         )}
 
-        {/* Side Panel (Chat / Participants) */}
+        {/* Side Panel (Chat / Participants) — smooth mobile overlay with tap-outside backdrop */}
         {sidePanel !== 'none' && (
-          <div className="fixed inset-x-2.5 top-16 bottom-20 z-40 sm:static sm:inset-auto sm:z-auto sm:h-full sm:w-[340px] sm:shrink-0">
-            {sidePanel === 'chat' ? (
-              <ChatPanel
-                messages={messages}
-                currentUserId={user?.id || ''}
-                isAdmin={isAdmin}
-                onSend={(content, isAnnouncement) =>
-                  socket?.emit('chat:send', { content, isAnnouncement })
-                }
-                onClose={() => setSidePanel('none')}
-              />
-            ) : (
-              <ParticipantsPanel
-                participants={participants}
-                selfSocketId={selfSocketId}
-                isAdmin={isAdmin}
-                allowStudentAV={allowStudentAV}
-                allowStudentAnnotations={allowStudentAnnotations}
-                onToggleStudentAV={(allow) =>
-                  socket?.emit('room:toggle-student-av', { allow })
-                }
-                onToggleStudentAnnotations={(allow) =>
-                  socket?.emit('room:toggle-student-annotations', { allow })
-                }
-                onMuteAll={() => socket?.emit('room:mute-all')}
-                onLowerHand={(targetSocketId) =>
-                  socket?.emit('hand:lower', { targetSocketId })
-                }
-                onKick={(targetSocketId) =>
-                  socket?.emit('room:kick', { targetSocketId })
-                }
-                onClose={() => setSidePanel('none')}
-              />
-            )}
-          </div>
+          <>
+            <button
+              type="button"
+              aria-label="Close panel"
+              onClick={() => setSidePanel('none')}
+              className="fixed inset-0 z-30 bg-slate-900/25 backdrop-blur-[1px] sm:hidden"
+            />
+            <div className="fixed inset-x-2.5 top-14 bottom-[86px] z-40 sm:static sm:inset-auto sm:z-auto sm:h-full sm:w-[340px] sm:shrink-0">
+              {sidePanel === 'chat' ? (
+                <ChatPanel
+                  messages={messages}
+                  currentUserId={user?.id || ''}
+                  isAdmin={isAdmin}
+                  onSend={(content, isAnnouncement) =>
+                    socket?.emit('chat:send', { content, isAnnouncement })
+                  }
+                  onClose={() => setSidePanel('none')}
+                />
+              ) : (
+                <ParticipantsPanel
+                  participants={participants}
+                  selfSocketId={selfSocketId}
+                  isAdmin={isAdmin}
+                  allowStudentAV={allowStudentAV}
+                  allowStudentAnnotations={allowStudentAnnotations}
+                  onToggleStudentAV={(allow) =>
+                    socket?.emit('room:toggle-student-av', { allow })
+                  }
+                  onToggleStudentAnnotations={(allow) =>
+                    socket?.emit('room:toggle-student-annotations', { allow })
+                  }
+                  onMuteAll={() => socket?.emit('room:mute-all')}
+                  onLowerHand={(targetSocketId) =>
+                    socket?.emit('hand:lower', { targetSocketId })
+                  }
+                  onKick={(targetSocketId) =>
+                    socket?.emit('room:kick', { targetSocketId })
+                  }
+                  onClose={() => setSidePanel('none')}
+                />
+              )}
+            </div>
+          </>
         )}
 
         {/* Join / Leave / Action Toast Stack */}
@@ -797,7 +805,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       </main>
 
       {/* Authentic 3-Zone Google Meet Bottom Control Bar */}
-      <footer className="flex h-[76px] shrink-0 items-center justify-between gap-2 border-t border-slate-200/80 bg-white px-3 sm:px-5">
+      <footer className="cm-safe-bottom flex min-h-[72px] shrink-0 items-center justify-between gap-2 border-t border-slate-200/80 bg-white px-2 pt-2 sm:min-h-[76px] sm:px-5 sm:pt-0">
         {/* Left Zone: Clock & Meeting Code */}
         <div className="hidden min-w-[180px] items-center gap-2.5 text-sm font-medium text-slate-700 md:flex">
           <span className="tabular-nums">{meetingClock}</span>
@@ -816,7 +824,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         <div
           role="toolbar"
           aria-label="Meeting controls"
-          className="mx-auto flex max-w-full items-center gap-1.5 overflow-x-auto py-1 sm:gap-2.5"
+          className="cm-no-scrollbar mx-auto flex max-w-full items-center gap-1.5 overflow-x-auto px-1 py-1 sm:gap-2.5"
         >
           {/* Mic */}
           <ControlButton

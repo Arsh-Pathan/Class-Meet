@@ -67,7 +67,7 @@ export function AnnotationToolbar({
     <div
       role="toolbar"
       aria-label="Screen annotation tools"
-      className="pointer-events-auto flex max-w-[calc(100%-1.5rem)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200 bg-white/98 px-2 py-1.5 text-slate-700 shadow-lg backdrop-blur-md"
+      className="cm-no-scrollbar pointer-events-auto flex max-w-[calc(100%-1rem)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200 bg-white/98 px-2 py-1.5 text-slate-700 shadow-lg backdrop-blur-md"
     >
       {/* Drawing tools */}
       <div role="group" aria-label="Annotation tools" className="flex items-center gap-0.5">

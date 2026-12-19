@@ -80,7 +80,24 @@ export function useClassroomMedia({
           adaptiveStream: true,
           dynacast: true,
           videoCaptureDefaults: {
-            resolution: { width: 640, height: 360, frameRate: 24 },
+            resolution: { width: 1280, height: 720, frameRate: 24 },
+          },
+          audioCaptureDefaults: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          publishDefaults: {
+            simulcast: true,
+            degradationPreference: 'maintain-resolution',
+            screenShareEncoding: {
+              maxBitrate: 3_000_000,
+              maxFramerate: 24,
+            },
+            videoEncoding: {
+              maxBitrate: 1_200_000,
+              maxFramerate: 24,
+            },
           },
         });
         lkRoom = room;
@@ -242,13 +259,28 @@ export function useClassroomMedia({
     const room = roomRef.current;
     if (!room) return;
     try {
-      await room.localParticipant.setScreenShareEnabled(true, {
-        audio: true,
-        resolution: { width: 1920, height: 1080, frameRate: 24 },
-      });
+      await room.localParticipant.setScreenShareEnabled(
+        true,
+        {
+          audio: true,
+          resolution: { width: 1920, height: 1080, frameRate: 24 },
+          contentHint: 'detail',
+        },
+        {
+          simulcast: true,
+          screenShareEncoding: {
+            maxBitrate: 3_000_000,
+            maxFramerate: 24,
+          },
+          degradationPreference: 'maintain-resolution',
+        }
+      );
       const pub = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
       const mediaTrack = pub?.track?.mediaStreamTrack;
       if (mediaTrack) {
+        if ('contentHint' in mediaTrack) {
+          mediaTrack.contentHint = 'detail';
+        }
         setLkLocalScreen(new MediaStream([mediaTrack]));
         setLkScreenSharing(true);
         emitMediaState({ screenSharing: true });
