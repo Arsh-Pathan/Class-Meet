@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+:root {
+  --cm-primary: #1a73e8;
+  --cm-primary-hover: #1557b0;
+  --cm-primary-soft: #e8f0fe;
+  --cm-primary-border: #c2d7fb;
+  --cm-live: #1e8e3e;
+  --cm-live-soft: #e6f4ea;
+  --cm-danger: #d93025;
+  --cm-danger-hover: #b3261e;
+  --cm-warn: #f9ab00;
+  --cm-bg: #f8fafc;
+  --cm-surface: #ffffff;
+  --cm-ink: #1f2937;
+  --cm-muted: #5f6368;
+  --cm-border: #dadce0;
+  --cm-stage: #181b22;
+  --cm-stage-surface: #232731;
+  --cm-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --cm-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--cm-font-sans);
+    color: var(--cm-ink);
+    background-color: var(--cm-bg);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  select,
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid var(--cm-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Native modal dialog scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  border: 1px solid var(--cm-border);
+  border-radius: 1.25rem;
+  padding: 0;
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.28);
+  max-width: min(540px, calc(100vw - 2rem));
+  width: 100%;
+}
+
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Non-intrusive form validation feedback after user interaction */
+.cm-input {
+  width: 100%;
+  min-height: 46px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 0.65rem;
+  padding: 0.625rem 0.875rem;
+  font: inherit;
+  font-size: max(1rem, 0.95em);
+  color: var(--cm-ink);
+  background: #ffffff;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.cm-input:hover:not(:focus) {
+  border-color: #94a3b8;
+}
+
+.cm-input:focus {
+  border-color: var(--cm-primary);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.16);
+  outline: none;
+}
+
+.cm-input:user-invalid {
+  border-color: var(--cm-danger);
+}
+
+.cm-input:user-invalid:focus {
+  box-shadow: 0 0 0 3px rgba(217, 48, 37, 0.16);
+}
+
+/* CodeMirror sizing & clean classroom styling */
+.cm-editor-wrapper .cm-editor {
+  height: 100%;
+  font-family: var(--cm-font-mono);
+  font-size: 13.5px;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.cm-editor-wrapper .cm-scroller {
+  overflow: auto;
+  font-family: var(--cm-font-mono);
+  line-height: 1.65;
+}
+
+.cm-editor-wrapper .cm-gutters {
+  background: #0b1120;
+  color: #64748b;
+  border-right: 1px solid #1e293b;
+}
+
+.cm-editor-wrapper .cm-activeLine {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.cm-editor-wrapper .cm-activeLineGutter {
+  background: rgba(56, 189, 248, 0.12);
+  color: #93c5fd;
+}
+
+.cm-editor-wrapper .cm-cursor {
+  border-left-color: #60a5fa;
+  border-left-width: 2px;
+}
+
+/* Subtle dot-grid whiteboard background */
+.cm-whiteboard-bg {
+  background-color: #ffffff;
+  background-image: radial-gradient(#cbd5e1 1.1px, transparent 1.1px);
+  background-size: 24px 24px;
+}
+
+/* Scrollbar subtlety inside dark room panels */
+.cm-scroll-dark::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.cm-scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cm-scroll-dark::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+.cm-scroll-light::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.cm-scroll-light::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.3);
+  border-radius: 999px;
+}
+
+/* Toast entrance */
+@keyframes cm-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cm-toast-enter {
+  animation: cm-slide-up 180ms ease-out;
+}

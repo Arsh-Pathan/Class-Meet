@@ -1,0 +1,90 @@
+# ==============================================================================
+# ClassMate (class-meet) — Production Compose Stack
+# Follows CSky Infrastructure Standard (infra/docker-compose.yml)
+#
+#   cd infra
+#   cp .env.example .env   # fill PUID, PGID, secrets
+#   docker compose up -d --build --remove-orphans
+# ==============================================================================
+name: class-meet
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: ghcr.io/arsh-pathan/class-meet:latest
+    container_name: class-meet
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DB_PATH: /app/data/classmate.db
+      LOG_DIR: /app/logs
+      PYTHON_BIN: python3
+      APP_URL: ${APP_URL:-https://meet.arsh-io.info}
+      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://class-meet-livekit:7880}
+      PYTHON_MAX_CONCURRENT: ${PYTHON_MAX_CONCURRENT:-8}
+      # CSky nginx-proxy + acme-companion routing
+      VIRTUAL_HOST: ${VIRTUAL_HOST:-meet.arsh-io.info}
+      VIRTUAL_PORT: 3001
+      LETSENCRYPT_HOST: ${LETSENCRYPT_HOST:-meet.arsh-io.info}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL}
+    volumes:
+      - ../data:/app/data
+      - ../data/logs:/app/logs
+    depends_on:
+      - livekit
+    networks:
+      - proxy
+      - class_meet_internal
+    mem_limit: 1536m
+    cpus: 2.0
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Self-hosted LiveKit SFU for smooth 30–100+ concurrent user screen sharing & audio
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: class-meet-livekit
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "50000-50200:50000-50200/udp"
+    networks:
+      - class_meet_internal
+    mem_limit: 512m
+    cpus: 1.5
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+  class_meet_internal:
+    driver: bridge

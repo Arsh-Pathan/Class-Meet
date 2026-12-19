@@ -1,0 +1,128 @@
+export type UserRole = 'admin' | 'student';
+export type MeetingStatus = 'upcoming' | 'live' | 'ended';
+
+export interface UserRecord {
+  id: string;
+  role: UserRole;
+  full_name: string;
+  email: string | null;
+  password_hash: string | null;
+  department: string | null;
+  class_year: string | null;
+  roll_number: string | null;
+  created_at: string;
+  last_seen_at: string;
+}
+
+export interface PublicUser {
+  id: string;
+  role: UserRole;
+  fullName: string;
+  email: string | null;
+  department: string | null;
+  classYear: string | null;
+  rollNumber: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export interface MeetingRecord {
+  id: string;
+  title: string;
+  description: string;
+  status: MeetingStatus;
+  created_by: string;
+  allow_student_annotations: number;
+  allow_student_av: number;
+  shared_code: string;
+  shared_code_title: string;
+  shared_code_visible: number;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+}
+
+export interface MeetingDTO {
+  id: string;
+  title: string;
+  description: string;
+  status: MeetingStatus;
+  createdBy: string;
+  hostName?: string;
+  allowStudentAnnotations: boolean;
+  allowStudentAV: boolean;
+  sharedCode: string;
+  sharedCodeTitle: string;
+  sharedCodeVisible: boolean;
+  startedAt: string | null;
+  endedAt: string | null;
+  createdAt: string;
+  shareUrl: string;
+  liveCount?: number;
+  totalJoins?: number;
+}
+
+export interface ChatMessageDTO {
+  id: string;
+  meetingId: string;
+  userId: string;
+  senderName: string;
+  senderRole: UserRole;
+  content: string;
+  isAnnouncement: boolean;
+  createdAt: string;
+}
+
+export interface AnnotationPoint {
+  x: number;
+  y: number;
+}
+
+export type AnnotationTool =
+  | 'freehand'
+  | 'arrow'
+  | 'rect'
+  | 'circle'
+  | 'text';
+
+export interface AnnotationItem {
+  id: string;
+  tool: AnnotationTool;
+  color: string;
+  strokeWidth: number;
+  points: AnnotationPoint[];
+  text?: string;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+}
+
+export interface RoomParticipant {
+  socketId: string;
+  userId: string;
+  fullName: string;
+  role: UserRole;
+  rollNumber: string | null;
+  department: string | null;
+  classYear: string | null;
+  micOn: boolean;
+  camOn: boolean;
+  screenSharing: boolean;
+  whiteboardActive: boolean;
+  handRaised: boolean;
+  joinedAt: string;
+}
+
+export function toPublicUser(row: UserRecord): PublicUser {
+  return {
+    id: row.id,
+    role: row.role,
+    fullName: row.full_name,
+    email: row.email,
+    department: row.department,
+    classYear: row.class_year,
+    rollNumber: row.roll_number,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+  };
+}

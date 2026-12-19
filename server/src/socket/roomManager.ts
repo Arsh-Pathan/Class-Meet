@@ -1,0 +1,733 @@
+import type { Server, Socket } from 'socket.io';
+import { config } from '../config.js';
+import {
+  closeOpenAttendanceForMeeting,
+  getChatHistory,
+  getMeetingById,
+  recordJoin,
+  recordLeave,
+  saveChatMessage,
+  updateMeeting,
+  updateMeetingSharedCode,
+} from '../db/database.js';
+import { parseCookieHeader, verifySessionToken } from '../middleware/auth.js';
+import { PythonExecutionManager } from '../services/pythonRunner.js';
+import {
+  AnnotationItem,
+  AnnotationTool,
+  PublicUser,
+  RoomParticipant,
+} from '../types.js';
+import { sanitizeText } from '../utils/security.js';
+
+interface SharedCodeState {
+  code: string;
+  title: string;
+  visible: boolean;
+  liveSync: boolean;
+  lastOutput: string;
+  updatedAt: string;
+}
+
+interface RoomState {
+  meetingId: string;
+  participants: Map<string, RoomParticipant>; // socketId -> participant
+  attendanceIds: Map<string, string>; // socketId -> attendance row id
+  annotations: AnnotationItem[];
+  allowStudentAnnotations: boolean;
+  allowStudentAV: boolean;
+  whiteboardActive: boolean;
+  sharedCode: SharedCodeState;
+}
+
+const VALID_ANNOTATION_TOOLS: AnnotationTool[] = [
+  'freehand',
+  'arrow',
+  'rect',
+  'circle',
+  'text',
+];
+
+function clamp01(n: unknown): number {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(1, num));
+}
+
+function sanitizeAnnotation(raw: unknown, user: PublicUser): AnnotationItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const tool = obj.tool as AnnotationTool;
+  if (!VALID_ANNOTATION_TOOLS.includes(tool)) return null;
+
+  const rawPoints = Array.isArray(obj.points) ? obj.points.slice(0, 1200) : [];
+  const points = rawPoints
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => {
+      const pt = p as Record<string, unknown>;
+      return { x: clamp01(pt.x), y: clamp01(pt.y) };
+    });
+
+  if (points.length === 0) return null;
+
+  const color =
+    typeof obj.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(obj.color)
+      ? obj.color
+      : '#EF4444';
+
+  const strokeWidthRaw = Number(obj.strokeWidth);
+  const strokeWidth = Number.isFinite(strokeWidthRaw)
+    ? Math.max(1, Math.min(16, strokeWidthRaw))
+    : 3;
+
+  const id = sanitizeText(obj.id, 64) || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const text = tool === 'text' ? sanitizeText(obj.text, 240) : undefined;
+
+  return {
+    id,
+    tool,
+    color,
+    strokeWidth,
+    points,
+    text,
+    authorId: user.id,
+    authorName: user.fullName,
+    createdAt: Date.now(),
+  };
+}
+
+export class RoomManager {
+  private io: Server;
+  private rooms = new Map<string, RoomState>();
+  private socketToRoom = new Map<string, string>();
+  private pythonManager = new PythonExecutionManager();
+
+  constructor(io: Server) {
+    this.io = io;
+    this.setupAuthMiddleware();
+    this.setupConnections();
+  }
+
+  private setupAuthMiddleware(): void {
+    this.io.use((socket, next) => {
+      const cookies = parseCookieHeader(socket.handshake.headers.cookie);
+      const tokenFromCookie = cookies[config.cookieName];
+      const tokenFromAuth =
+        typeof socket.handshake.auth?.token === 'string'
+          ? socket.handshake.auth.token
+          : undefined;
+      const user = verifySessionToken(tokenFromCookie || tokenFromAuth);
+      if (!user) {
+        next(new Error('UNAUTHORIZED'));
+        return;
+      }
+      socket.data.user = user;
+      next();
+    });
+  }
+
+  private getOrCreateRoom(meetingId: string): RoomState | null {
+    const existing = this.rooms.get(meetingId);
+    if (existing) return existing;
+
+    const meeting = getMeetingById(meetingId);
+    if (!meeting) return null;
+
+    const room: RoomState = {
+      meetingId: meeting.id,
+      participants: new Map(),
+      attendanceIds: new Map(),
+      annotations: [],
+      allowStudentAnnotations: meeting.allow_student_annotations === 1,
+      allowStudentAV: meeting.allow_student_av === 1,
+      whiteboardActive: false,
+      sharedCode: {
+        code: meeting.shared_code || '',
+        title: meeting.shared_code_title || 'Example Program',
+        visible: meeting.shared_code_visible === 1,
+        liveSync: false,
+        lastOutput: '',
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    this.rooms.set(meetingId, room);
+    return room;
+  }
+
+  public getLiveCount(meetingId: string): number {
+    return this.rooms.get(meetingId)?.participants.size ?? 0;
+  }
+
+  public getTotalLiveParticipants(): number {
+    let total = 0;
+    for (const room of this.rooms.values()) {
+      total += room.participants.size;
+    }
+    return total;
+  }
+
+  public syncRoomSettings(
+    meetingId: string,
+    settings: { allowStudentAnnotations?: boolean; allowStudentAV?: boolean }
+  ): void {
+    const room = this.rooms.get(meetingId);
+    if (!room) return;
+    if (settings.allowStudentAnnotations !== undefined) {
+      room.allowStudentAnnotations = settings.allowStudentAnnotations;
+    }
+    if (settings.allowStudentAV !== undefined) {
+      room.allowStudentAV = settings.allowStudentAV;
+    }
+    this.io.to(meetingId).emit('room:settings', {
+      allowStudentAnnotations: room.allowStudentAnnotations,
+      allowStudentAV: room.allowStudentAV,
+    });
+  }
+
+  public endMeetingRoom(meetingId: string): void {
+    const room = this.rooms.get(meetingId);
+    if (!room) return;
+    this.io.to(meetingId).emit('room:ended', {
+      meetingId,
+      message: 'This session has been ended by the teacher.',
+    });
+    for (const socketId of room.participants.keys()) {
+      this.pythonManager.cleanupSocket(socketId);
+      const sock = this.io.sockets.sockets.get(socketId);
+      if (sock) {
+        sock.leave(meetingId);
+      }
+      this.socketToRoom.delete(socketId);
+    }
+    this.rooms.delete(meetingId);
+  }
+
+  private canAnnotate(user: PublicUser, room: RoomState): boolean {
+    return user.role === 'admin' || room.allowStudentAnnotations;
+  }
+
+  private leaveCurrentRoom(socket: Socket): void {
+    const meetingId = this.socketToRoom.get(socket.id);
+    if (!meetingId) return;
+    this.socketToRoom.delete(socket.id);
+    socket.leave(meetingId);
+
+    const room = this.rooms.get(meetingId);
+    if (!room) return;
+
+    const participant = room.participants.get(socket.id);
+    const attendanceId = room.attendanceIds.get(socket.id);
+    if (attendanceId) {
+      recordLeave(attendanceId);
+      room.attendanceIds.delete(socket.id);
+    }
+    room.participants.delete(socket.id);
+
+    if (participant) {
+      if (participant.role === 'admin' && participant.whiteboardActive) {
+        room.whiteboardActive = false;
+        this.io.to(meetingId).emit('stage:whiteboard', { active: false });
+      }
+      this.io.to(meetingId).emit('room:user-left', {
+        socketId: socket.id,
+        userId: participant.userId,
+        fullName: participant.fullName,
+        role: participant.role,
+        participantCount: room.participants.size,
+      });
+    }
+
+    if (room.participants.size === 0) {
+      // Keep annotations empty after everyone leaves
+      room.whiteboardActive = false;
+    }
+  }
+
+  private setupConnections(): void {
+    this.io.on('connection', (socket) => {
+      const user = socket.data.user as PublicUser;
+
+      socket.on('room:join', (payload: { meetingId?: string }) => {
+        const meetingId = sanitizeText(payload?.meetingId, 32).toLowerCase();
+        const meeting = getMeetingById(meetingId);
+        if (!meeting) {
+          socket.emit('room:error', { message: 'Meeting not found.' });
+          return;
+        }
+        if (meeting.status === 'ended' && user.role !== 'admin') {
+          socket.emit('room:ended', {
+            meetingId,
+            message: 'This meeting has already ended.',
+          });
+          return;
+        }
+
+        // Leave any previous room this socket was in
+        this.leaveCurrentRoom(socket);
+
+        // Auto-start upcoming (or reopen ended if admin joins)
+        if (user.role === 'admin' && meeting.status !== 'live') {
+          updateMeeting(meetingId, { status: 'live' });
+        }
+
+        const room = this.getOrCreateRoom(meetingId);
+        if (!room) {
+          socket.emit('room:error', { message: 'Could not initialize room.' });
+          return;
+        }
+
+        const participant: RoomParticipant = {
+          socketId: socket.id,
+          userId: user.id,
+          fullName: user.fullName,
+          role: user.role,
+          rollNumber: user.rollNumber,
+          department: user.department,
+          classYear: user.classYear,
+          micOn: false,
+          camOn: false,
+          screenSharing: false,
+          whiteboardActive: false,
+          handRaised: false,
+          joinedAt: new Date().toISOString(),
+        };
+
+        room.participants.set(socket.id, participant);
+        const attendanceId = recordJoin(meetingId, user.id);
+        room.attendanceIds.set(socket.id, attendanceId);
+        this.socketToRoom.set(socket.id, meetingId);
+        socket.join(meetingId);
+
+        const refreshedMeeting = getMeetingById(meetingId)!;
+        const chatHistory = getChatHistory(meetingId, 200);
+
+        socket.emit('room:state', {
+          meetingId,
+          status: refreshedMeeting.status,
+          selfSocketId: socket.id,
+          participants: Array.from(room.participants.values()),
+          annotations: room.annotations,
+          messages: chatHistory,
+          allowStudentAnnotations: room.allowStudentAnnotations,
+          allowStudentAV: room.allowStudentAV,
+          whiteboardActive: room.whiteboardActive,
+          sharedCode: room.sharedCode,
+        });
+
+        socket.to(meetingId).emit('room:user-joined', {
+          participant,
+          participantCount: room.participants.size,
+        });
+      });
+
+      socket.on('room:leave', () => {
+        this.pythonManager.stop(socket.id);
+        this.leaveCurrentRoom(socket);
+      });
+
+      socket.on('room:end', () => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        updateMeeting(meetingId, { status: 'ended' });
+        closeOpenAttendanceForMeeting(meetingId);
+        this.endMeetingRoom(meetingId);
+      });
+
+      // --- Room Admin Controls ---
+      socket.on('room:toggle-student-annotations', (payload: { allow?: boolean }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const allow = Boolean(payload?.allow);
+        updateMeeting(meetingId, { allowStudentAnnotations: allow });
+        this.syncRoomSettings(meetingId, { allowStudentAnnotations: allow });
+      });
+
+      socket.on('room:toggle-student-av', (payload: { allow?: boolean }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const allow = Boolean(payload?.allow);
+        updateMeeting(meetingId, { allowStudentAV: allow });
+        this.syncRoomSettings(meetingId, { allowStudentAV: allow });
+        if (!allow) {
+          this.io.to(meetingId).emit('room:force-mute', { includeCamera: true });
+        }
+      });
+
+      socket.on('room:mute-all', () => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        socket.to(meetingId).emit('room:force-mute', { includeCamera: false });
+      });
+
+      socket.on('room:kick', (payload: { targetSocketId?: string }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId || !payload?.targetSocketId) return;
+        const room = this.rooms.get(meetingId);
+        const target = room?.participants.get(payload.targetSocketId);
+        if (!target || target.role === 'admin') return;
+        const targetSocket = this.io.sockets.sockets.get(payload.targetSocketId);
+        if (targetSocket) {
+          targetSocket.emit('room:kicked', {
+            message: 'You were removed from the meeting by the teacher.',
+          });
+          this.leaveCurrentRoom(targetSocket);
+        }
+      });
+
+      // --- WebRTC Signaling ---
+      socket.on('rtc:offer', (payload: { to: string; sdp: unknown; streamMeta?: Record<string, string> }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId || !payload?.to) return;
+        const room = this.rooms.get(meetingId);
+        if (!room?.participants.has(payload.to)) return;
+        this.io.to(payload.to).emit('rtc:offer', {
+          from: socket.id,
+          sdp: payload.sdp,
+          streamMeta: payload.streamMeta || {},
+        });
+      });
+
+      socket.on('rtc:answer', (payload: { to: string; sdp: unknown; streamMeta?: Record<string, string> }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId || !payload?.to) return;
+        const room = this.rooms.get(meetingId);
+        if (!room?.participants.has(payload.to)) return;
+        this.io.to(payload.to).emit('rtc:answer', {
+          from: socket.id,
+          sdp: payload.sdp,
+          streamMeta: payload.streamMeta || {},
+        });
+      });
+
+      socket.on('rtc:ice-candidate', (payload: { to: string; candidate: unknown }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId || !payload?.to) return;
+        const room = this.rooms.get(meetingId);
+        if (!room?.participants.has(payload.to)) return;
+        this.io.to(payload.to).emit('rtc:ice-candidate', {
+          from: socket.id,
+          candidate: payload.candidate,
+        });
+      });
+
+      socket.on(
+        'rtc:media-state',
+        (payload: { micOn?: boolean; camOn?: boolean; screenSharing?: boolean }) => {
+          const meetingId = this.socketToRoom.get(socket.id);
+          if (!meetingId) return;
+          const room = this.rooms.get(meetingId);
+          const participant = room?.participants.get(socket.id);
+          if (!participant) return;
+
+          const allowAV = user.role === 'admin' || room!.allowStudentAV;
+          if (payload.micOn !== undefined) {
+            participant.micOn = allowAV ? Boolean(payload.micOn) : false;
+          }
+          if (payload.camOn !== undefined) {
+            participant.camOn = allowAV ? Boolean(payload.camOn) : false;
+          }
+          if (payload.screenSharing !== undefined && user.role === 'admin') {
+            participant.screenSharing = Boolean(payload.screenSharing);
+          }
+
+          this.io.to(meetingId).emit('rtc:media-state', {
+            socketId: socket.id,
+            micOn: participant.micOn,
+            camOn: participant.camOn,
+            screenSharing: participant.screenSharing,
+          });
+        }
+      );
+
+      // --- Whiteboard Teaching Stage Toggle ---
+      socket.on('stage:whiteboard-toggle', (payload: { active?: boolean }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room) return;
+        const active = Boolean(payload?.active);
+        room.whiteboardActive = active;
+        const participant = room.participants.get(socket.id);
+        if (participant) participant.whiteboardActive = active;
+        this.io.to(meetingId).emit('stage:whiteboard', { active, teacherSocketId: socket.id });
+      });
+
+      // --- Real-Time Annotations ---
+      socket.on('annotation:preview', (payload: { item: unknown }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+        const item = sanitizeAnnotation(payload?.item, user);
+        if (!item) return;
+        socket.to(meetingId).emit('annotation:preview', { item });
+      });
+
+      socket.on('annotation:add', (payload: { item: unknown }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+        const item = sanitizeAnnotation(payload?.item, user);
+        if (!item) return;
+        room.annotations.push(item);
+        if (room.annotations.length > 500) {
+          room.annotations.shift();
+        }
+        this.io.to(meetingId).emit('annotation:add', { item });
+      });
+
+      socket.on('annotation:update', (payload: { item: unknown }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+        const incoming = sanitizeAnnotation(payload?.item, user);
+        if (!incoming) return;
+        const idx = room.annotations.findIndex((a) => a.id === incoming.id);
+        if (idx === -1) return;
+        const existing = room.annotations[idx];
+        if (user.role !== 'admin' && existing.authorId !== user.id) return;
+        room.annotations[idx] = {
+          ...existing,
+          points: incoming.points,
+          color: incoming.color,
+          strokeWidth: incoming.strokeWidth,
+          text: incoming.text,
+        };
+        this.io.to(meetingId).emit('annotation:update', { item: room.annotations[idx] });
+      });
+
+      socket.on('annotation:delete', (payload: { id?: string }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId || !payload?.id) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+        const idx = room.annotations.findIndex((a) => a.id === payload.id);
+        if (idx === -1) return;
+        if (user.role !== 'admin' && room.annotations[idx].authorId !== user.id) return;
+        const [removed] = room.annotations.splice(idx, 1);
+        this.io.to(meetingId).emit('annotation:delete', { id: removed.id });
+      });
+
+      socket.on('annotation:undo', () => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+
+        let removeIdx = -1;
+        for (let i = room.annotations.length - 1; i >= 0; i--) {
+          if (user.role === 'admin' || room.annotations[i].authorId === user.id) {
+            removeIdx = i;
+            break;
+          }
+        }
+        if (removeIdx !== -1) {
+          const [removed] = room.annotations.splice(removeIdx, 1);
+          this.io.to(meetingId).emit('annotation:delete', { id: removed.id });
+        }
+      });
+
+      socket.on('annotation:clear', () => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+        if (user.role === 'admin') {
+          room.annotations = [];
+          this.io.to(meetingId).emit('annotation:clear', { clearedBy: user.fullName });
+        } else {
+          const kept = room.annotations.filter((a) => a.authorId !== user.id);
+          const removedIds = room.annotations
+            .filter((a) => a.authorId === user.id)
+            .map((a) => a.id);
+          room.annotations = kept;
+          for (const id of removedIds) {
+            this.io.to(meetingId).emit('annotation:delete', { id });
+          }
+        }
+      });
+
+      socket.on('annotation:pointer', (payload: { x: number; y: number; active: boolean }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room || !this.canAnnotate(user, room)) return;
+        socket.to(meetingId).emit('annotation:pointer', {
+          authorId: user.id,
+          authorName: user.fullName,
+          x: clamp01(payload?.x),
+          y: clamp01(payload?.y),
+          active: Boolean(payload?.active),
+        });
+      });
+
+      // --- Chat & Announcements ---
+      socket.on('chat:send', (payload: { content?: string; isAnnouncement?: boolean }) => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const content = sanitizeText(payload?.content, 1500);
+        if (!content) return;
+        const isAnnouncement = user.role === 'admin' && Boolean(payload?.isAnnouncement);
+        const message = saveChatMessage({
+          meetingId,
+          userId: user.id,
+          senderName: user.fullName,
+          senderRole: user.role,
+          content,
+          isAnnouncement,
+        });
+        this.io.to(meetingId).emit('chat:message', { message });
+      });
+
+      // --- Raise Hand ---
+      socket.on('hand:toggle', () => {
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        const participant = room?.participants.get(socket.id);
+        if (!participant) return;
+        participant.handRaised = !participant.handRaised;
+        this.io.to(meetingId).emit('hand:updated', {
+          socketId: socket.id,
+          userId: participant.userId,
+          fullName: participant.fullName,
+          handRaised: participant.handRaised,
+        });
+      });
+
+      socket.on('hand:lower', (payload: { targetSocketId?: string }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId || !payload?.targetSocketId) return;
+        const room = this.rooms.get(meetingId);
+        const participant = room?.participants.get(payload.targetSocketId);
+        if (!participant) return;
+        participant.handRaised = false;
+        this.io.to(meetingId).emit('hand:updated', {
+          socketId: participant.socketId,
+          userId: participant.userId,
+          fullName: participant.fullName,
+          handRaised: false,
+        });
+      });
+
+      // --- Shared Teacher Python Code ---
+      socket.on(
+        'code:share',
+        (payload: { code?: string; title?: string; lastOutput?: string; liveSync?: boolean }) => {
+          if (user.role !== 'admin') return;
+          const meetingId = this.socketToRoom.get(socket.id);
+          if (!meetingId) return;
+          const room = this.rooms.get(meetingId);
+          if (!room) return;
+          const code = typeof payload?.code === 'string' ? payload.code.slice(0, 30_000) : '';
+          const title = sanitizeText(payload?.title, 100) || "Teacher's Example";
+          const lastOutput =
+            typeof payload?.lastOutput === 'string' ? payload.lastOutput.slice(0, 16_000) : '';
+          const liveSync =
+            payload?.liveSync !== undefined ? Boolean(payload.liveSync) : room.sharedCode.liveSync;
+
+          room.sharedCode = {
+            code,
+            title,
+            visible: true,
+            liveSync,
+            lastOutput,
+            updatedAt: new Date().toISOString(),
+          };
+          updateMeetingSharedCode(meetingId, code, title, true);
+          this.io.to(meetingId).emit('code:shared', {
+            sharedCode: room.sharedCode,
+            notify: true,
+            sharedBy: user.fullName,
+          });
+        }
+      );
+
+      socket.on(
+        'code:live-update',
+        (payload: { code?: string; title?: string; lastOutput?: string; liveSync?: boolean }) => {
+          if (user.role !== 'admin') return;
+          const meetingId = this.socketToRoom.get(socket.id);
+          if (!meetingId) return;
+          const room = this.rooms.get(meetingId);
+          if (!room) return;
+          if (payload?.liveSync !== undefined) {
+            room.sharedCode.liveSync = Boolean(payload.liveSync);
+          }
+          if (typeof payload?.code === 'string') {
+            room.sharedCode.code = payload.code.slice(0, 30_000);
+          }
+          if (payload?.title !== undefined) {
+            room.sharedCode.title = sanitizeText(payload.title, 100) || "Teacher's Example";
+          }
+          if (typeof payload?.lastOutput === 'string') {
+            room.sharedCode.lastOutput = payload.lastOutput.slice(0, 16_000);
+          }
+          room.sharedCode.visible = room.sharedCode.visible || room.sharedCode.liveSync;
+          room.sharedCode.updatedAt = new Date().toISOString();
+
+          socket.to(meetingId).emit('code:shared', {
+            sharedCode: room.sharedCode,
+            notify: false,
+          });
+        }
+      );
+
+      socket.on('code:reset', () => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room) return;
+        room.sharedCode = {
+          code: '',
+          title: "Teacher's Example",
+          visible: false,
+          liveSync: false,
+          lastOutput: '',
+          updatedAt: new Date().toISOString(),
+        };
+        updateMeetingSharedCode(meetingId, '', "Teacher's Example", false);
+        this.io.to(meetingId).emit('code:shared', {
+          sharedCode: room.sharedCode,
+          notify: false,
+          reset: true,
+        });
+      });
+
+      // --- Sandboxed Interactive Python Execution ---
+      socket.on('python:run', (payload: { code?: string; runId?: string }) => {
+        const code = typeof payload?.code === 'string' ? payload.code : '';
+        const runId = sanitizeText(payload?.runId, 64) || String(Date.now());
+        this.pythonManager.run(socket.id, code, {
+          onStdout: (chunk) => socket.emit('python:stdout', { runId, chunk }),
+          onStderr: (chunk) => socket.emit('python:stderr', { runId, chunk }),
+          onInputRequest: (prompt) => socket.emit('python:input_request', { runId, prompt }),
+          onExit: (info) => socket.emit('python:exit', { runId, ...info }),
+        });
+      });
+
+      socket.on('python:stdin', (payload: { line?: string }) => {
+        this.pythonManager.sendInput(socket.id, payload?.line ?? '');
+      });
+
+      socket.on('python:stop', () => {
+        this.pythonManager.stop(socket.id);
+      });
+
+      socket.on('disconnect', () => {
+        this.pythonManager.cleanupSocket(socket.id);
+        this.leaveCurrentRoom(socket);
+      });
+    });
+  }
+}

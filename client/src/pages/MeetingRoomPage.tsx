@@ -1,0 +1,955 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { io, type Socket } from 'socket.io-client';
+import {
+  Check,
+  Code2,
+  Hand,
+  Link2,
+  Megaphone,
+  MessageSquare,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  PenTool,
+  PhoneOff,
+  Presentation,
+  Users,
+  Video,
+  VideoOff,
+  X,
+} from 'lucide-react';
+import { ClassMateLogo } from '../components/ClassMateLogo';
+import { ModalDialog } from '../components/ModalDialog';
+import { PoweredByCodeHost } from '../components/PoweredByCodeHost';
+import type { RemotePointer } from '../components/meeting/AnnotationCanvas';
+import { ChatPanel } from '../components/meeting/ChatPanel';
+import { ParticipantsPanel } from '../components/meeting/ParticipantsPanel';
+import { PythonLab } from '../components/meeting/PythonLab';
+import { VideoStage } from '../components/meeting/VideoStage';
+import { useAuth } from '../context/AuthContext';
+import { useClassroomMedia } from '../hooks/useClassroomMedia';
+import { buildMeetingShareUrl, copyToClipboard } from '../lib/api';
+import type {
+  AnnotationItem,
+  AnnotationTool,
+  ChatMessageDTO,
+  RoomParticipant,
+  SharedCodeState,
+} from '../types';
+
+interface ToastItem {
+  id: string;
+  text: string;
+  tone?: 'info' | 'success' | 'warn';
+}
+
+interface MeetingRoomPageProps {
+  meetingId: string;
+  initialTitle: string;
+  onExit: () => void;
+}
+
+export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoomPageProps) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const isAdmin = user?.role === 'admin';
+
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [selfSocketId, setSelfSocketId] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [participants, setParticipants] = useState<RoomParticipant[]>([]);
+  const [messages, setMessages] = useState<ChatMessageDTO[]>([]);
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [bannerAnnouncement, setBannerAnnouncement] = useState<ChatMessageDTO | null>(null);
+  const [endedNotice, setEndedNotice] = useState<string | null>(null);
+
+  // Classroom permissions & stage state
+  const [allowStudentAnnotations, setAllowStudentAnnotations] = useState(false);
+  const [allowStudentAV, setAllowStudentAV] = useState(true);
+  const [whiteboardActive, setWhiteboardActive] = useState(false);
+
+  // Panels
+  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>('none');
+  const [pythonOpen, setPythonOpen] = useState(false);
+  const [pythonExpanded, setPythonExpanded] = useState(false);
+  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  // Annotations
+  const [annotationOpen, setAnnotationOpen] = useState(false);
+  const [tool, setTool] = useState<AnnotationTool>('arrow');
+  const [color, setColor] = useState('#EF4444');
+  const [strokeWidth, setStrokeWidth] = useState(4);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [annotations, setAnnotations] = useState<AnnotationItem[]>([]);
+  const [previewAnnotations, setPreviewAnnotations] = useState<Map<string, AnnotationItem>>(
+    () => new Map()
+  );
+  const [remotePointers, setRemotePointers] = useState<Map<string, RemotePointer>>(
+    () => new Map()
+  );
+
+  // Shared Teacher Code
+  const [sharedCode, setSharedCode] = useState<SharedCodeState>({
+    code: '',
+    title: "Teacher's Example",
+    visible: false,
+    liveSync: false,
+    lastOutput: '',
+    updatedAt: '',
+  });
+  const [hasNewTeacherCode, setHasNewTeacherCode] = useState(false);
+
+  // Toasts
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const pushToast = useCallback((text: string, tone: ToastItem['tone'] = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  const rtc = useClassroomMedia({
+    meetingId,
+    socket,
+    selfSocketId,
+    isAdmin,
+    onMediaError: useCallback((msg: string) => pushToast(msg, 'warn'), [pushToast]),
+  });
+
+  const canAnnotate = isAdmin || allowStudentAnnotations;
+  const selfParticipant = participants.find((p) => p.socketId === selfSocketId);
+  const myHandRaised = Boolean(selfParticipant?.handRaised);
+  const sidePanelRef = useRef(sidePanel);
+  sidePanelRef.current = sidePanel;
+
+  const canAnnotateRef = useRef(canAnnotate);
+  canAnnotateRef.current = canAnnotate;
+  const socketRef = useRef(socket);
+  socketRef.current = socket;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+
+  // Global keyboard shortcuts: Ctrl+Shift+X (Clear all), Ctrl+Z (Undo), Delete (remove selected)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          Boolean(target.closest('.cm-editor')));
+
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'x') {
+        if (canAnnotateRef.current && socketRef.current) {
+          e.preventDefault();
+          socketRef.current.emit('annotation:clear');
+          setSelectedId(null);
+          pushToast('Annotations cleared', 'info');
+        }
+        return;
+      }
+
+      if (inEditable) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (canAnnotateRef.current && socketRef.current) {
+          e.preventDefault();
+          socketRef.current.emit('annotation:undo');
+        }
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIdRef.current) {
+        if (canAnnotateRef.current && socketRef.current) {
+          e.preventDefault();
+          socketRef.current.emit('annotation:delete', { id: selectedIdRef.current });
+          setSelectedId(null);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pushToast]);
+
+  // Connect Socket.IO
+  useEffect(() => {
+    const s = io({
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+    });
+    setSocket(s);
+
+    s.on('connect', () => {
+      setConnected(true);
+      s.emit('room:join', { meetingId });
+    });
+
+    s.on('disconnect', () => {
+      setConnected(false);
+    });
+
+    s.on(
+      'room:state',
+      (state: {
+        meetingId: string;
+        selfSocketId: string;
+        participants: RoomParticipant[];
+        annotations: AnnotationItem[];
+        messages: ChatMessageDTO[];
+        allowStudentAnnotations: boolean;
+        allowStudentAV: boolean;
+        whiteboardActive: boolean;
+        sharedCode: SharedCodeState;
+      }) => {
+        setSelfSocketId(state.selfSocketId);
+        setParticipants(state.participants);
+        setAnnotations(state.annotations);
+        setMessages(state.messages);
+        setAllowStudentAnnotations(state.allowStudentAnnotations);
+        setAllowStudentAV(state.allowStudentAV);
+        setWhiteboardActive(state.whiteboardActive);
+        setSharedCode(state.sharedCode);
+
+        // Initiate WebRTC connections to existing peers
+        for (const p of state.participants) {
+          if (p.socketId !== state.selfSocketId) {
+            rtc.connectToPeer(p.socketId);
+          }
+        }
+      }
+    );
+
+    s.on(
+      'room:user-joined',
+      (payload: { participant: RoomParticipant; participantCount: number }) => {
+        setParticipants((prev) => {
+          if (prev.some((p) => p.socketId === payload.participant.socketId)) return prev;
+          return [...prev, payload.participant];
+        });
+        pushToast(`${payload.participant.fullName} joined`, 'success');
+        rtc.connectToPeer(payload.participant.socketId);
+      }
+    );
+
+    s.on(
+      'room:user-left',
+      (payload: { socketId: string; fullName: string }) => {
+        setParticipants((prev) => prev.filter((p) => p.socketId !== payload.socketId));
+        rtc.removePeer(payload.socketId);
+        pushToast(`${payload.fullName} left`, 'info');
+      }
+    );
+
+    s.on('room:settings', (payload: { allowStudentAnnotations: boolean; allowStudentAV: boolean }) => {
+      setAllowStudentAnnotations(payload.allowStudentAnnotations);
+      setAllowStudentAV(payload.allowStudentAV);
+      if (!payload.allowStudentAnnotations && !isAdmin) {
+        setAnnotationOpen(false);
+      }
+    });
+
+    s.on('room:force-mute', (payload: { includeCamera: boolean }) => {
+      if (!isAdmin) {
+        rtc.forceMuteLocal(payload.includeCamera);
+        pushToast(
+          payload.includeCamera
+            ? 'The teacher turned off student microphones & cameras.'
+            : 'The teacher muted all microphones.',
+          'warn'
+        );
+      }
+    });
+
+    s.on('room:ended', (payload: { message: string }) => {
+      setEndedNotice(payload.message || 'This session has ended.');
+    });
+
+    s.on('room:kicked', (payload: { message: string }) => {
+      setEndedNotice(payload.message || 'You were removed from this session.');
+    });
+
+    s.on('room:error', (payload: { message: string }) => {
+      pushToast(payload.message, 'warn');
+    });
+
+    s.on(
+      'rtc:media-state',
+      (payload: {
+        socketId: string;
+        micOn: boolean;
+        camOn: boolean;
+        screenSharing: boolean;
+      }) => {
+        setParticipants((prev) =>
+          prev.map((p) =>
+            p.socketId === payload.socketId
+              ? {
+                  ...p,
+                  micOn: payload.micOn,
+                  camOn: payload.camOn,
+                  screenSharing: payload.screenSharing,
+                }
+              : p
+          )
+        );
+      }
+    );
+
+    s.on('stage:whiteboard', (payload: { active: boolean }) => {
+      setWhiteboardActive(payload.active);
+      if (payload.active && isAdmin) {
+        setAnnotationOpen(true);
+      }
+    });
+
+    // Annotations
+    s.on('annotation:preview', (payload: { item: AnnotationItem }) => {
+      setPreviewAnnotations((prev) => {
+        const next = new Map(prev);
+        next.set(payload.item.id, payload.item);
+        return next;
+      });
+    });
+
+    s.on('annotation:add', (payload: { item: AnnotationItem }) => {
+      setPreviewAnnotations((prev) => {
+        if (!prev.has(payload.item.id)) return prev;
+        const next = new Map(prev);
+        next.delete(payload.item.id);
+        return next;
+      });
+      setAnnotations((prev) =>
+        prev.some((a) => a.id === payload.item.id) ? prev : [...prev, payload.item]
+      );
+    });
+
+    s.on('annotation:update', (payload: { item: AnnotationItem }) => {
+      setAnnotations((prev) => prev.map((a) => (a.id === payload.item.id ? payload.item : a)));
+    });
+
+    s.on('annotation:delete', (payload: { id: string }) => {
+      setAnnotations((prev) => prev.filter((a) => a.id !== payload.id));
+      setSelectedId((prev) => (prev === payload.id ? null : prev));
+    });
+
+    s.on('annotation:clear', () => {
+      setAnnotations([]);
+      setPreviewAnnotations(new Map());
+      setSelectedId(null);
+    });
+
+    s.on(
+      'annotation:pointer',
+      (payload: { authorId: string; authorName: string; x: number; y: number; active: boolean }) => {
+        setRemotePointers((prev) => {
+          const next = new Map(prev);
+          if (payload.active) {
+            next.set(payload.authorId, { ...payload, updatedAt: Date.now() });
+          } else {
+            next.delete(payload.authorId);
+          }
+          return next;
+        });
+      }
+    );
+
+    // Chat
+    s.on('chat:message', (payload: { message: ChatMessageDTO }) => {
+      setMessages((prev) => [...prev, payload.message]);
+      if (payload.message.isAnnouncement) {
+        setBannerAnnouncement(payload.message);
+      }
+      if (sidePanelRef.current !== 'chat') {
+        setUnreadChat((c) => c + 1);
+      }
+    });
+
+    // Hands
+    s.on(
+      'hand:updated',
+      (payload: { socketId: string; fullName: string; handRaised: boolean }) => {
+        setParticipants((prev) =>
+          prev.map((p) =>
+            p.socketId === payload.socketId ? { ...p, handRaised: payload.handRaised } : p
+          )
+        );
+        if (payload.handRaised) {
+          pushToast(`${payload.fullName} raised their hand`, 'info');
+        }
+      }
+    );
+
+    // Shared teacher Python code
+    s.on(
+      'code:shared',
+      (payload: { sharedCode: SharedCodeState; notify?: boolean; sharedBy?: string; reset?: boolean }) => {
+        setSharedCode(payload.sharedCode);
+        if (payload.notify && !isAdmin) {
+          setHasNewTeacherCode(true);
+          pushToast(`${payload.sharedBy || 'Teacher'} shared Python code in Python Lab`, 'success');
+        }
+        if (payload.reset) {
+          setHasNewTeacherCode(false);
+        }
+      }
+    );
+
+    return () => {
+      s.emit('room:leave');
+      s.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetingId]);
+
+  const handleToggleScreenShare = async () => {
+    if (!isAdmin) return;
+    if (rtc.screenSharing) {
+      rtc.stopScreenShare();
+    } else {
+      if (whiteboardActive) {
+        socket?.emit('stage:whiteboard-toggle', { active: false });
+      }
+      await rtc.startScreenShare();
+      setAnnotationOpen(true);
+    }
+  };
+
+  const handleToggleWhiteboard = () => {
+    if (!isAdmin || !socket) return;
+    const next = !whiteboardActive;
+    socket.emit('stage:whiteboard-toggle', { active: next });
+    if (next) {
+      setAnnotationOpen(true);
+    }
+  };
+
+  const handleCopyInvite = async () => {
+    const ok = await copyToClipboard(buildMeetingShareUrl(meetingId));
+    if (ok) {
+      setCopiedInvite(true);
+      pushToast('Meeting link copied — ready to share!', 'success');
+      window.setTimeout(() => setCopiedInvite(false), 2000);
+    }
+  };
+
+  const handleLeave = () => {
+    socket?.emit('room:leave');
+    onExit();
+    if (isAdmin) navigate('/admin');
+    else navigate('/');
+  };
+
+  const handleEndMeetingForAll = () => {
+    socket?.emit('room:end');
+    setLeaveDialogOpen(false);
+    navigate('/admin');
+  };
+
+  const activeScreenStream = isAdmin
+    ? rtc.localScreenStream
+    : rtc.remoteScreenStream?.stream || null;
+
+  const screenSharerParticipant = rtc.remoteScreenStream
+    ? participants.find(
+        (p) =>
+          p.socketId === rtc.remoteScreenStream?.socketId ||
+          p.userId === rtc.remoteScreenStream?.socketId
+      )
+    : null;
+
+  if (endedNotice) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#181B22] p-6 text-center text-white">
+        <ClassMateLogo size={42} dark />
+        <div className="mt-6 w-full max-w-md rounded-3xl border border-white/10 bg-[#232731] p-8">
+          <h1 className="text-xl font-bold">{endedNotice}</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Thank you for joining <strong>{initialTitle}</strong>.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate(isAdmin ? '/admin' : '/')}
+            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#1A73E8] px-6 text-sm font-semibold text-white hover:bg-[#1557B0]"
+          >
+            {isAdmin ? 'Back to Dashboard' : 'Return Home'}
+          </button>
+        </div>
+        <div className="mt-6">
+          <PoweredByCodeHost dark compact />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#181B22] text-white">
+      {/* Top Bar */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#14171F] px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <ClassMateLogo size={30} showWordmark={false} dark />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-sm font-bold text-white sm:text-base">
+                {initialTitle}
+              </h1>
+              <span className="hidden items-center gap-1 rounded-full bg-[#1E8E3E]/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 sm:inline-flex">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                {connected ? 'LIVE' : 'CONNECTING'}
+              </span>
+            </div>
+            <p className="hidden truncate font-mono text-[11px] text-slate-400 sm:block">
+              {meetingId}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden lg:block">
+            <PoweredByCodeHost dark compact />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            title="Copy shareable meeting link"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-200 transition-colors hover:bg-white/10"
+          >
+            {copiedInvite ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">Copied</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Copy Link</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
+            aria-label={`Show participants (${participants.length} online)`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10"
+          >
+            <Users className="h-3.5 w-3.5 text-blue-400" />
+            <span>{participants.length}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Teacher Announcement Banner */}
+      {bannerAnnouncement && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-blue-400/30 bg-[#1A73E8]/25 px-4 py-2 text-xs text-blue-100 sm:text-sm"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Megaphone className="h-4 w-4 shrink-0 text-blue-300" />
+            <span className="truncate">
+              <strong className="font-semibold text-white">Announcement:</strong>{' '}
+              {bannerAnnouncement.content}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBannerAnnouncement(null)}
+            aria-label="Dismiss announcement"
+            className="shrink-0 rounded-full p-1 text-blue-200 hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Content Workspace */}
+      <main className="relative flex min-h-0 flex-1 gap-2.5 overflow-hidden p-2.5 sm:p-3">
+        {/* Stage (hidden on mobile when Python Lab expanded, or on desktop when expanded) */}
+        <div
+          className={`min-w-0 flex-1 ${
+            pythonOpen && pythonExpanded ? 'hidden' : 'block'
+          } ${pythonOpen ? 'hidden lg:block lg:w-[54%] lg:flex-none' : ''}`}
+        >
+          <VideoStage
+            participants={participants}
+            selfSocketId={selfSocketId}
+            isAdmin={isAdmin}
+            screenStream={activeScreenStream}
+            screenSharerName={
+              screenSharerParticipant?.fullName || rtc.remoteScreenStream?.name || null
+            }
+            isLocalScreenShare={isAdmin && rtc.screenSharing}
+            whiteboardActive={whiteboardActive}
+            remoteCameraStreams={rtc.remoteCameraStreams}
+            localCameraStream={rtc.localCameraStream}
+            annotationOpen={annotationOpen}
+            canAnnotate={canAnnotate}
+            annotations={annotations}
+            previewAnnotations={previewAnnotations}
+            remotePointers={remotePointers}
+            tool={tool}
+            color={color}
+            strokeWidth={strokeWidth}
+            selectedId={selectedId}
+            allowStudentAnnotations={allowStudentAnnotations}
+            userId={user?.id || ''}
+            userName={user?.fullName || ''}
+            onToolChange={setTool}
+            onColorChange={setColor}
+            onStrokeWidthChange={setStrokeWidth}
+            onUndo={() => socket?.emit('annotation:undo')}
+            onClearAll={() => {
+              socket?.emit('annotation:clear');
+              setSelectedId(null);
+            }}
+            onDeleteSelected={() => {
+              if (selectedId) {
+                socket?.emit('annotation:delete', { id: selectedId });
+                setSelectedId(null);
+              }
+            }}
+            onSelectChange={setSelectedId}
+            onPreviewAnnotation={(item) => socket?.emit('annotation:preview', { item })}
+            onCommitAnnotation={(item) => socket?.emit('annotation:add', { item })}
+            onUpdateAnnotation={(item) => socket?.emit('annotation:update', { item })}
+            onPointerMove={(x, y, active) =>
+              socket?.emit('annotation:pointer', { x, y, active })
+            }
+            onToggleStudentAnnotations={(allow) =>
+              socket?.emit('room:toggle-student-annotations', { allow })
+            }
+            onStartScreenShare={handleToggleScreenShare}
+            onToggleWhiteboard={handleToggleWhiteboard}
+          />
+        </div>
+
+        {/* Integrated Python Lab Panel */}
+        {pythonOpen && (
+          <div className="min-w-0 flex-1">
+            <PythonLab
+              socket={socket}
+              meetingId={meetingId}
+              isAdmin={isAdmin}
+              sharedCode={sharedCode}
+              expanded={pythonExpanded}
+              onToggleExpand={() => setPythonExpanded((v) => !v)}
+              onClose={() => {
+                setPythonOpen(false);
+                setPythonExpanded(false);
+              }}
+              hasNewTeacherCode={hasNewTeacherCode}
+              onSeenTeacherCode={() => setHasNewTeacherCode(false)}
+            />
+          </div>
+        )}
+
+        {/* Side Panel (Chat / Participants) */}
+        {sidePanel !== 'none' && (
+          <div className="fixed inset-x-2.5 top-16 bottom-20 z-40 sm:static sm:inset-auto sm:z-auto sm:h-full sm:w-[340px] sm:shrink-0">
+            {sidePanel === 'chat' ? (
+              <ChatPanel
+                messages={messages}
+                currentUserId={user?.id || ''}
+                isAdmin={isAdmin}
+                onSend={(content, isAnnouncement) =>
+                  socket?.emit('chat:send', { content, isAnnouncement })
+                }
+                onClose={() => setSidePanel('none')}
+              />
+            ) : (
+              <ParticipantsPanel
+                participants={participants}
+                selfSocketId={selfSocketId}
+                isAdmin={isAdmin}
+                allowStudentAV={allowStudentAV}
+                allowStudentAnnotations={allowStudentAnnotations}
+                onToggleStudentAV={(allow) =>
+                  socket?.emit('room:toggle-student-av', { allow })
+                }
+                onToggleStudentAnnotations={(allow) =>
+                  socket?.emit('room:toggle-student-annotations', { allow })
+                }
+                onMuteAll={() => socket?.emit('room:mute-all')}
+                onLowerHand={(targetSocketId) =>
+                  socket?.emit('hand:lower', { targetSocketId })
+                }
+                onKick={(targetSocketId) =>
+                  socket?.emit('room:kick', { targetSocketId })
+                }
+                onClose={() => setSidePanel('none')}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Join / Leave / Action Toast Stack */}
+        {toasts.length > 0 && (
+          <div
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-20 left-4 z-50 flex flex-col gap-1.5"
+          >
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                className={`cm-toast-enter rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md ${
+                  t.tone === 'success'
+                    ? 'border-emerald-400/30 bg-[#0F291E]/90 text-emerald-200'
+                    : t.tone === 'warn'
+                      ? 'border-amber-400/30 bg-[#2C1F0A]/90 text-amber-200'
+                      : 'border-white/15 bg-[#1F2430]/95 text-slate-100'
+                }`}
+              >
+                {t.text}
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Google-Meet-style Control Bar */}
+      <footer className="flex h-[72px] shrink-0 items-center justify-center border-t border-white/10 bg-[#14171F] px-2 sm:px-4">
+        <div
+          role="toolbar"
+          aria-label="Meeting controls"
+          className="flex max-w-full items-center gap-1.5 overflow-x-auto py-1 sm:gap-2.5"
+        >
+          {/* Mic */}
+          <ControlButton
+            active={rtc.micOn}
+            danger={!rtc.micOn}
+            disabled={!isAdmin && !allowStudentAV}
+            label={rtc.micOn ? 'Mute microphone' : 'Unmute microphone'}
+            onClick={() => void rtc.toggleMic()}
+          >
+            {rtc.micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+          </ControlButton>
+
+          {/* Camera */}
+          <ControlButton
+            active={rtc.camOn}
+            danger={!rtc.camOn}
+            disabled={!isAdmin && !allowStudentAV}
+            label={rtc.camOn ? 'Turn off camera' : 'Turn on camera'}
+            onClick={() => void rtc.toggleCam()}
+          >
+            {rtc.camOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
+          </ControlButton>
+
+          {/* Teacher Screen Share */}
+          {isAdmin && (
+            <ControlButton
+              active={rtc.screenSharing}
+              highlight={rtc.screenSharing}
+              label={rtc.screenSharing ? 'Stop sharing screen' : 'Share screen'}
+              onClick={() => void handleToggleScreenShare()}
+            >
+              {rtc.screenSharing ? (
+                <MonitorOff className="h-5 w-5" />
+              ) : (
+                <MonitorUp className="h-5 w-5" />
+              )}
+            </ControlButton>
+          )}
+
+          {/* Teacher Whiteboard */}
+          {isAdmin && (
+            <ControlButton
+              active={whiteboardActive}
+              highlight={whiteboardActive}
+              label={whiteboardActive ? 'Close whiteboard' : 'Open live whiteboard'}
+              onClick={handleToggleWhiteboard}
+            >
+              <Presentation className="h-5 w-5" />
+            </ControlButton>
+          )}
+
+          {/* Annotate Toggle */}
+          {canAnnotate && (
+            <ControlButton
+              active={annotationOpen}
+              highlight={annotationOpen}
+              label={annotationOpen ? 'Hide annotation tools' : 'Annotate screen'}
+              onClick={() => {
+                if (!annotationOpen && !activeScreenStream && !whiteboardActive && isAdmin) {
+                  socket?.emit('stage:whiteboard-toggle', { active: true });
+                }
+                setAnnotationOpen((v) => !v);
+              }}
+            >
+              <PenTool className="h-5 w-5" />
+            </ControlButton>
+          )}
+
+          {/* Python Lab Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setPythonOpen((v) => {
+                const next = !v;
+                if (next) setHasNewTeacherCode(false);
+                if (!next) setPythonExpanded(false);
+                return next;
+              });
+            }}
+            aria-pressed={pythonOpen}
+            aria-label="Toggle Python Lab"
+            title="Python Lab"
+            className={`relative inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition-colors sm:px-4 ${
+              pythonOpen
+                ? 'bg-[#1A73E8] text-white'
+                : 'bg-[#2B303C] text-slate-100 hover:bg-[#3A4050]'
+            }`}
+          >
+            <Code2 className="h-4.5 w-4.5" />
+            <span className="hidden sm:inline">Python Lab</span>
+            {hasNewTeacherCode && !pythonOpen && (
+              <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#34A853] ring-2 ring-[#14171F]" />
+            )}
+          </button>
+
+          {/* Raise Hand (students) */}
+          {!isAdmin && (
+            <ControlButton
+              active={myHandRaised}
+              amber={myHandRaised}
+              label={myHandRaised ? 'Lower hand' : 'Raise hand'}
+              onClick={() => socket?.emit('hand:toggle')}
+            >
+              <Hand className="h-5 w-5" />
+            </ControlButton>
+          )}
+
+          {/* Chat */}
+          <div className="relative">
+            <ControlButton
+              active={sidePanel === 'chat'}
+              highlight={sidePanel === 'chat'}
+              label="Toggle chat"
+              onClick={() => {
+                setSidePanel((p) => {
+                  const next = p === 'chat' ? 'none' : 'chat';
+                  if (next === 'chat') setUnreadChat(0);
+                  return next;
+                });
+              }}
+            >
+              <MessageSquare className="h-5 w-5" />
+            </ControlButton>
+            {unreadChat > 0 && sidePanel !== 'chat' && (
+              <span className="pointer-events-none absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1A73E8] px-1 text-[10px] font-bold text-white">
+                {unreadChat > 9 ? '9+' : unreadChat}
+              </span>
+            )}
+          </div>
+
+          {/* Participants */}
+          <ControlButton
+            active={sidePanel === 'participants'}
+            highlight={sidePanel === 'participants'}
+            label="Toggle participants"
+            onClick={() =>
+              setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))
+            }
+          >
+            <Users className="h-5 w-5" />
+          </ControlButton>
+
+          {/* Leave / End Call */}
+          <button
+            type="button"
+            onClick={() => (isAdmin ? setLeaveDialogOpen(true) : handleLeave())}
+            aria-label={isAdmin ? 'Leave or end meeting' : 'Leave meeting'}
+            title={isAdmin ? 'Leave or end meeting' : 'Leave meeting'}
+            className="ml-1 inline-flex h-11 min-w-[56px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#D93025] px-4 text-xs font-bold text-white transition-colors hover:bg-[#B3261E]"
+          >
+            <PhoneOff className="h-5 w-5" />
+          </button>
+        </div>
+      </footer>
+
+      {/* Teacher Leave vs End Confirmation Dialog */}
+      <ModalDialog
+        open={leaveDialogOpen}
+        onClose={() => setLeaveDialogOpen(false)}
+        title="Leave or end this session?"
+        titleId="leave-session-title"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            You can leave temporarily while keeping the session open, or end the meeting
+            for all connected students.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setLeaveDialogOpen(false)}
+              className="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Stay
+            </button>
+            <button
+              type="button"
+              onClick={handleLeave}
+              className="min-h-[44px] rounded-xl border border-[#C2D7FB] bg-[#E8F0FE] px-4 text-sm font-semibold text-[#1557B0] hover:bg-[#D2E3FC]"
+            >
+              Just Leave
+            </button>
+            <button
+              type="button"
+              onClick={handleEndMeetingForAll}
+              className="min-h-[44px] rounded-xl bg-[#D93025] px-4 text-sm font-semibold text-white hover:bg-[#B3261E]"
+            >
+              End for Everyone
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
+    </div>
+  );
+}
+
+function ControlButton({
+  active,
+  danger,
+  highlight,
+  amber,
+  disabled,
+  label,
+  onClick,
+  children,
+}: {
+  active?: boolean;
+  danger?: boolean;
+  highlight?: boolean;
+  amber?: boolean;
+  disabled?: boolean;
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  let styles = 'bg-[#2B303C] text-slate-100 hover:bg-[#3A4050]';
+  if (highlight) styles = 'bg-[#1A73E8] text-white hover:bg-[#1557B0]';
+  else if (amber) styles = 'bg-[#F9AB00] text-slate-900 hover:bg-amber-400';
+  else if (danger) styles = 'bg-[#3C2224] text-red-300 hover:bg-[#4D292C]';
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      aria-label={label}
+      title={label}
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${styles}`}
+    >
+      {children}
+    </button>
+  );
+}

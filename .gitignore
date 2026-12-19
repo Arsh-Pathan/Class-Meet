@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+server/node_modules/
+client/node_modules/
+
+# Builds
+dist/
+server/dist/
+client/dist/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Database & Runtime Data
+data/
+server/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Logs & Temp
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.tmp/
