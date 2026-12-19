@@ -127,7 +127,7 @@ const io = new Server(server, {
     origin: config.isProduction ? [config.appUrl] : true,
     credentials: true,
   },
-  maxHttpBufferSize: 2 * 1024 * 1024,
+  maxHttpBufferSize: 4 * 1024 * 1024,
   // Keep upgrade sockets alive when LiveKit proxy handles /livekit WebSockets
   destroyUpgrade: false,
 });

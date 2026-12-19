@@ -102,6 +102,18 @@ export function useWebRTC({
         }
       };
 
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          pc.restartIce();
+        } else if (pc.iceConnectionState === 'disconnected') {
+          window.setTimeout(() => {
+            if (pc.iceConnectionState === 'disconnected') {
+              pc.restartIce();
+            }
+          }, 2500);
+        }
+      };
+
       pc.onnegotiationneeded = async () => {
         try {
           entry.makingOffer = true;

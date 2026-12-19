@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   Circle,
   Eraser,
+  Hand,
+  ImagePlus,
   MousePointer2,
   MoveUpRight,
   Pencil,
@@ -26,8 +28,9 @@ const COLORS = [
   { hex: '#111827', name: 'Black' },
 ];
 
-const TOOLS: Array<{ id: AnnotationTool; label: string; icon: typeof Pencil }> = [
-  { id: 'select', label: 'Select / Move', icon: MousePointer2 },
+const TOOLS: Array<{ id: AnnotationTool; label: string; icon: typeof Pencil; wbOnly?: boolean }> = [
+  { id: 'select', label: 'Select / Move / Resize', icon: MousePointer2 },
+  { id: 'pan', label: 'Pan Infinite Canvas (or Space+Drag)', icon: Hand, wbOnly: true },
   { id: 'pointer', label: 'Laser Pointer', icon: Pointer },
   { id: 'freehand', label: 'Freehand Pen', icon: Pencil },
   { id: 'arrow', label: 'Arrow', icon: MoveUpRight },
@@ -54,6 +57,8 @@ interface AnnotationToolbarProps {
   isAdmin: boolean;
   allowStudentAnnotations: boolean;
   onToggleStudentAnnotations: (allow: boolean) => void;
+  whiteboardActive?: boolean;
+  onInsertImage?: (file: File) => void;
 }
 
 function copyStylesToWindow(targetDoc: Document) {
@@ -76,6 +81,8 @@ export function AnnotationToolbar({
   isAdmin,
   allowStudentAnnotations,
   onToggleStudentAnnotations,
+  whiteboardActive = false,
+  onInsertImage,
 }: AnnotationToolbarProps) {
   const [popWin, setPopWin] = useState<Window | null>(null);
 
@@ -169,7 +176,7 @@ export function AnnotationToolbar({
     >
       {/* Drawing tools */}
       <div role="group" aria-label="Annotation tools" className="flex shrink-0 items-center gap-0.5">
-        {TOOLS.map(({ id, label, icon: Icon }) => {
+        {TOOLS.filter((t) => !t.wbOnly || whiteboardActive).map(({ id, label, icon: Icon }) => {
           const active = tool === id;
           return (
             <button
@@ -189,6 +196,25 @@ export function AnnotationToolbar({
             </button>
           );
         })}
+        {onInsertImage && (
+          <label
+            title="Insert image (or paste with Ctrl+V / drag & drop)"
+            aria-label="Insert image"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-[#E8F0FE] hover:text-[#1A73E8]"
+          >
+            <ImagePlus className="h-4 w-4" />
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onInsertImage(file);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
       </div>
 
       <span role="separator" aria-orientation="vertical" className="mx-0.5 h-5 w-px shrink-0 bg-slate-200" />

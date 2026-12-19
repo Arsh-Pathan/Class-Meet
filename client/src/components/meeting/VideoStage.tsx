@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Presentation } from 'lucide-react';
+import { Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Presentation, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { UserAvatar } from '../UserAvatar';
-import type { AnnotationItem, AnnotationTool, RoomParticipant } from '../../types';
+import type { AnnotationItem, AnnotationPoint, AnnotationTool, RoomParticipant, WhiteboardViewport } from '../../types';
 import { AnnotationCanvas, type RemotePointer } from './AnnotationCanvas';
 import { AnnotationToolbar } from './AnnotationToolbar';
 
@@ -42,6 +42,9 @@ interface VideoStageProps {
   onToggleStudentAnnotations: (allow: boolean) => void;
   onStartScreenShare: () => void;
   onToggleWhiteboard: () => void;
+  whiteboardView: WhiteboardViewport;
+  onWhiteboardViewChange: (view: WhiteboardViewport) => void;
+  onInsertImage: (file: File, worldPos?: AnnotationPoint) => void;
 }
 
 export function VideoStage(props: VideoStageProps) {
@@ -67,6 +70,9 @@ export function VideoStage(props: VideoStageProps) {
     allowStudentAnnotations,
     userId,
     userName,
+    whiteboardView,
+    onWhiteboardViewChange,
+    onInsertImage,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -164,6 +170,25 @@ export function VideoStage(props: VideoStageProps) {
 
   const canEditItem = (item: AnnotationItem) => isAdmin || item.authorId === userId;
 
+  const zoomBy = (factor: number) => {
+    const nextZoom = Math.max(0.25, Math.min(3, Number((whiteboardView.zoom * factor).toFixed(2))));
+    const cw = containerRef.current?.clientWidth || 1;
+    const ch = containerRef.current?.clientHeight || 1;
+    const mx = cw / 2;
+    const my = ch / 2;
+    const wx = mx / (whiteboardView.zoom * cw) + whiteboardView.panX;
+    const wy = my / (whiteboardView.zoom * ch) + whiteboardView.panY;
+    onWhiteboardViewChange({
+      zoom: nextZoom,
+      panX: Math.max(-10, Math.min(10, wx - mx / (nextZoom * cw))),
+      panY: Math.max(-10, Math.min(10, wy - my / (nextZoom * ch))),
+    });
+  };
+
+  const dotStep = Math.max(10, 24 * whiteboardView.zoom);
+  const dotOffsetX = -whiteboardView.panX * whiteboardView.zoom * (overlayRect.width || 1);
+  const dotOffsetY = -whiteboardView.panY * whiteboardView.zoom * (overlayRect.height || 1);
+
   return (
     <div className="relative flex h-full w-full flex-col gap-2 overflow-hidden">
       {/* Main Presentation Stage OR Participant Grid */}
@@ -172,6 +197,14 @@ export function VideoStage(props: VideoStageProps) {
         className={`relative flex-1 overflow-hidden rounded-2xl border border-slate-200 shadow-xs ${
           whiteboardActive ? 'cm-whiteboard-bg' : hasPresentation ? 'bg-[#F1F5F9]' : 'bg-white'
         }`}
+        style={
+          whiteboardActive
+            ? {
+                backgroundSize: `${dotStep}px ${dotStep}px`,
+                backgroundPosition: `${dotOffsetX}px ${dotOffsetY}px`,
+              }
+            : undefined
+        }
       >
         {hasPresentation ? (
           <>
@@ -191,10 +224,10 @@ export function VideoStage(props: VideoStageProps) {
               <div className="pointer-events-none flex h-full w-full flex-col items-center justify-center p-6 text-center text-slate-400">
                 <Presentation className="h-10 w-10 text-[#1A73E8]/50" />
                 <p className="mt-2 text-sm font-semibold text-slate-600">
-                  Interactive Teaching Whiteboard
+                  Infinite Teaching Whiteboard
                 </p>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  Draw diagrams, arrows, or Python explanations — every student sees this live.
+                  Draw anywhere, scroll to zoom, Space+drag to pan, or paste images with <strong className="font-semibold text-slate-500">Ctrl+V</strong>.
                 </p>
               </div>
             )}
@@ -218,6 +251,10 @@ export function VideoStage(props: VideoStageProps) {
                 color={color}
                 strokeWidth={strokeWidth}
                 selectedId={selectedId}
+                whiteboardActive={whiteboardActive}
+                viewport={whiteboardView}
+                onViewportChange={onWhiteboardViewChange}
+                onDropImage={(file, pt) => onInsertImage(file, pt)}
                 onSelectChange={props.onSelectChange}
                 onPreview={props.onPreviewAnnotation}
                 onCommit={props.onCommitAnnotation}
@@ -239,20 +276,63 @@ export function VideoStage(props: VideoStageProps) {
                   : `${screenSharerName || 'Teacher'} is presenting`}
             </div>
 
-            {/* Expand / Fullscreen button (especially handy on mobile) */}
-            <button
-              type="button"
-              onClick={toggleStageFullscreen}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'View fullscreen'}
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              className="absolute top-3 right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/92 text-slate-700 shadow-xs backdrop-blur-md transition-colors hover:bg-white hover:text-[#1A73E8]"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-4 w-4" />
-              ) : (
-                <Maximize2 className="h-4 w-4" />
+            {/* Top-right Zoom HUD (whiteboard) + Fullscreen button */}
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+              {whiteboardActive && (
+                <div className="hidden items-center gap-0.5 rounded-full border border-slate-200 bg-white/92 px-1.5 py-1 text-xs font-semibold text-slate-700 shadow-xs backdrop-blur-md sm:flex">
+                  <button
+                    type="button"
+                    onClick={() => zoomBy(1 / 1.2)}
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-slate-100 hover:text-[#1A73E8]"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onWhiteboardViewChange({ panX: 0, panY: 0, zoom: 1 })}
+                    title="Reset zoom & position"
+                    className="min-w-[46px] rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold hover:bg-slate-100"
+                  >
+                    {Math.round(whiteboardView.zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => zoomBy(1.2)}
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-slate-100 hover:text-[#1A73E8]"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </button>
+                  {(whiteboardView.panX !== 0 || whiteboardView.panY !== 0 || whiteboardView.zoom !== 1) && (
+                    <button
+                      type="button"
+                      onClick={() => onWhiteboardViewChange({ panX: 0, panY: 0, zoom: 1 })}
+                      aria-label="Reset whiteboard view"
+                      title="Reset view"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-[#1A73E8]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={toggleStageFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'View fullscreen'}
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/92 text-slate-700 shadow-xs backdrop-blur-md transition-colors hover:bg-white hover:text-[#1A73E8]"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-4 w-4" />
+                ) : (
+                  <Maximize2 className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </>
         ) : (
           /* No screen share active — Clean Google Meet style Tile Grid (fits viewport cleanly, zero clipping) */
@@ -345,6 +425,8 @@ export function VideoStage(props: VideoStageProps) {
               isAdmin={isAdmin}
               allowStudentAnnotations={allowStudentAnnotations}
               onToggleStudentAnnotations={props.onToggleStudentAnnotations}
+              whiteboardActive={whiteboardActive}
+              onInsertImage={(file) => onInsertImage(file)}
             />
           </div>
         )}

@@ -97,14 +97,16 @@ export interface RoomParticipant {
 
 export type AnnotationTool =
   | 'select'
+  | 'pan'
   | 'pointer'
   | 'freehand'
   | 'arrow'
   | 'rect'
   | 'circle'
-  | 'text';
+  | 'text'
+  | 'image';
 
-export type DrawableAnnotationTool = 'freehand' | 'arrow' | 'rect' | 'circle' | 'text';
+export type DrawableAnnotationTool = 'freehand' | 'arrow' | 'rect' | 'circle' | 'text' | 'image';
 
 export interface AnnotationPoint {
   x: number;
@@ -118,9 +120,18 @@ export interface AnnotationItem {
   strokeWidth: number;
   points: AnnotationPoint[];
   text?: string;
+  imageData?: string;
+  width?: number;
+  height?: number;
   authorId: string;
   authorName: string;
   createdAt: number;
+}
+
+export interface WhiteboardViewport {
+  panX: number;
+  panY: number;
+  zoom: number;
 }
 
 export interface SharedCodeState {

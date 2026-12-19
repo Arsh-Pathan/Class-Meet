@@ -83,7 +83,8 @@ export type AnnotationTool =
   | 'arrow'
   | 'rect'
   | 'circle'
-  | 'text';
+  | 'text'
+  | 'image';
 
 export interface AnnotationItem {
   id: string;
@@ -92,9 +93,18 @@ export interface AnnotationItem {
   strokeWidth: number;
   points: AnnotationPoint[];
   text?: string;
+  imageData?: string;
+  width?: number;
+  height?: number;
   authorId: string;
   authorName: string;
   createdAt: number;
+}
+
+export interface WhiteboardViewport {
+  panX: number;
+  panY: number;
+  zoom: number;
 }
 
 export interface RoomParticipant {

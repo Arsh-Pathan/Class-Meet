@@ -33,13 +33,16 @@ import { VideoStage } from '../components/meeting/VideoStage';
 import { useAuth } from '../context/AuthContext';
 import { useClassroomMedia } from '../hooks/useClassroomMedia';
 import { buildMeetingShareUrl, copyToClipboard } from '../lib/api';
+import { compressImageFile } from '../lib/imagePaste';
 import { isSoundEnabled, setSoundEnabled, sounds } from '../lib/sounds';
 import type {
   AnnotationItem,
+  AnnotationPoint,
   AnnotationTool,
   ChatMessageDTO,
   RoomParticipant,
   SharedCodeState,
+  WhiteboardViewport,
 } from '../types';
 
 interface ToastItem {
@@ -62,6 +65,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
   const [socket, setSocket] = useState<Socket | null>(null);
   const [selfSocketId, setSelfSocketId] = useState('');
   const [connected, setConnected] = useState(false);
+  const [everConnected, setEverConnected] = useState(false);
   const [participants, setParticipants] = useState<RoomParticipant[]>([]);
   const [messages, setMessages] = useState<ChatMessageDTO[]>([]);
   const [unreadChat, setUnreadChat] = useState(0);
@@ -73,6 +77,16 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
   const [allowStudentAnnotations, setAllowStudentAnnotations] = useState(false);
   const [allowStudentAV, setAllowStudentAV] = useState(true);
   const [whiteboardActive, setWhiteboardActive] = useState(false);
+  const [whiteboardView, setWhiteboardView] = useState<WhiteboardViewport>({
+    panX: 0,
+    panY: 0,
+    zoom: 1,
+  });
+  const whiteboardViewRef = useRef<WhiteboardViewport>({ panX: 0, panY: 0, zoom: 1 });
+  useEffect(() => {
+    whiteboardViewRef.current = whiteboardView;
+  }, [whiteboardView]);
+  const lastViewEmitRef = useRef(0);
 
   // Panels
   const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>('none');
@@ -200,22 +214,42 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pushToast]);
 
-  // Connect Socket.IO
+  // Connect Socket.IO with resilient infinite auto-reconnect (survives IP/WiFi switches)
   useEffect(() => {
     const s = io({
       withCredentials: true,
       transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 800,
+      reconnectionDelayMax: 5000,
+      randomizationFactor: 0.3,
+      timeout: 10000,
     });
     setSocket(s);
 
+    let hadConnected = false;
+
     s.on('connect', () => {
       setConnected(true);
+      setEverConnected(true);
+      if (hadConnected) {
+        pushToast('Reconnected to the classroom', 'success');
+      }
+      hadConnected = true;
       s.emit('room:join', { meetingId });
     });
 
     s.on('disconnect', () => {
       setConnected(false);
     });
+
+    const onOnline = () => {
+      if (!s.connected) {
+        s.connect();
+      }
+    };
+    window.addEventListener('online', onOnline);
 
     s.on(
       'room:state',
@@ -228,6 +262,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         allowStudentAnnotations: boolean;
         allowStudentAV: boolean;
         whiteboardActive: boolean;
+        whiteboardView?: WhiteboardViewport;
         sharedCode: SharedCodeState;
       }) => {
         setSelfSocketId(state.selfSocketId);
@@ -237,6 +272,9 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         setAllowStudentAnnotations(state.allowStudentAnnotations);
         setAllowStudentAV(state.allowStudentAV);
         setWhiteboardActive(state.whiteboardActive);
+        if (state.whiteboardView) {
+          setWhiteboardView(state.whiteboardView);
+        }
         setSharedCode(state.sharedCode);
         setWaitingNotice(null);
         sounds.join();
@@ -355,6 +393,12 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       }
     });
 
+    s.on('whiteboard:viewport', (payload: { view: WhiteboardViewport }) => {
+      if (!isAdmin && payload?.view) {
+        setWhiteboardView(payload.view);
+      }
+    });
+
     // Annotations
     s.on('annotation:preview', (payload: { item: AnnotationItem }) => {
       setPreviewAnnotations((prev) => {
@@ -453,11 +497,92 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
     );
 
     return () => {
+      window.removeEventListener('online', onOnline);
       s.emit('room:leave');
       s.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meetingId]);
+
+  const handleWhiteboardViewChange = useCallback(
+    (next: WhiteboardViewport) => {
+      setWhiteboardView(next);
+      if (isAdmin && socketRef.current) {
+        const now = Date.now();
+        if (now - lastViewEmitRef.current > 45) {
+          lastViewEmitRef.current = now;
+          socketRef.current.emit('whiteboard:viewport', { view: next });
+        }
+      }
+    },
+    [isAdmin]
+  );
+
+  const handleInsertImage = useCallback(
+    async (file: File, worldPos?: AnnotationPoint) => {
+      if (!canAnnotateRef.current || !socketRef.current) return;
+      try {
+        const { dataUrl, aspect } = await compressImageFile(file);
+        const view = whiteboardViewRef.current;
+        const w = 0.36;
+        const h = Math.max(0.08, Math.min(1.2, (w / Math.max(0.15, aspect)) * (16 / 9)));
+        const pos: AnnotationPoint = worldPos ?? {
+          x: view.panX + (0.5 / view.zoom) - w / 2,
+          y: view.panY + (0.5 / view.zoom) - h / 2,
+        };
+        const item: AnnotationItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          tool: 'image',
+          color: '#1A73E8',
+          strokeWidth: 2,
+          points: [pos],
+          imageData: dataUrl,
+          width: w,
+          height: h,
+          authorId: user?.id || '',
+          authorName: user?.fullName || '',
+          createdAt: Date.now(),
+        };
+        socketRef.current.emit('annotation:add', { item });
+        setSelectedId(item.id);
+        setTool('select');
+        setAnnotationOpen(true);
+        pushToast('Image pasted — drag or resize corner handle', 'success');
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Failed to insert image.', 'warn');
+      }
+    },
+    [user?.id, user?.fullName, pushToast]
+  );
+
+  // Direct Ctrl+V clipboard image paste into the whiteboard / annotation overlay
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (!canAnnotateRef.current) return;
+      if (!whiteboardActive && !annotationOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of Array.from(items)) {
+        if (it.type.startsWith('image/')) {
+          const file = it.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void handleInsertImage(file);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [whiteboardActive, annotationOpen, handleInsertImage]);
 
   const handleToggleScreenShare = async () => {
     if (!isAdmin) return;
@@ -628,6 +753,21 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         </div>
       </header>
 
+      {/* Auto-reconnect status banner (shown on network drop / IP switch) */}
+      {((everConnected && !connected) || rtc.mediaReconnecting) && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-[#FDE293] bg-[#FEF7E0] px-4 py-1.5 text-xs font-semibold text-[#92400E]"
+        >
+          <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-[#E37400] border-t-transparent" />
+          <span>
+            {!connected
+              ? 'Connection lost — reconnecting automatically…'
+              : 'Network changed — restoring live audio & video…'}
+          </span>
+        </div>
+      )}
+
       {/* Teacher Announcement Banner */}
       {bannerAnnouncement && (
         <div
@@ -710,6 +850,9 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             }
             onStartScreenShare={handleToggleScreenShare}
             onToggleWhiteboard={handleToggleWhiteboard}
+            whiteboardView={whiteboardView}
+            onWhiteboardViewChange={handleWhiteboardViewChange}
+            onInsertImage={(file, pt) => void handleInsertImage(file, pt)}
           />
         </div>
 

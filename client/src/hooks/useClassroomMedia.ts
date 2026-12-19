@@ -27,6 +27,13 @@ export function useClassroomMedia({
 
   // LiveKit state
   const roomRef = useRef<Room | null>(null);
+  const wantMicRef = useRef(false);
+  const wantCamRef = useRef(false);
+  const socketRef = useRef<Socket | null>(socket);
+  useEffect(() => {
+    socketRef.current = socket;
+  }, [socket]);
+  const [mediaReconnecting, setMediaReconnecting] = useState(false);
   const [lkMicOn, setLkMicOn] = useState(false);
   const [lkCamOn, setLkCamOn] = useState(false);
   const [lkScreenSharing, setLkScreenSharing] = useState(false);
@@ -55,10 +62,13 @@ export function useClassroomMedia({
     [socket]
   );
 
-  // Discover media mode & connect to LiveKit if enabled
+  // Discover media mode & connect to LiveKit if enabled (with resilient auto-reconnect)
   useEffect(() => {
     let active = true;
     let lkRoom: Room | null = null;
+    let retryTimer: number | null = null;
+    let retryAttempt = 0;
+    let connecting = false;
 
     // Hidden container to play subscribed remote audio tracks reliably
     const audioBox = document.createElement('div');
@@ -66,16 +76,39 @@ export function useClassroomMedia({
     document.body.appendChild(audioBox);
     audioContainerRef.current = audioBox;
 
-    api
-      .getRtcToken(meetingId)
-      .then(async (res) => {
+    const clearRetry = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const connectLiveKit = async (isReconnect = false) => {
+      if (!active || connecting) return;
+      connecting = true;
+      try {
+        const res = await api.getRtcToken(meetingId);
         if (!active) return;
         if (res.mode === 'p2p') {
           setMode('p2p');
+          setMediaReconnecting(false);
           return;
         }
 
         setMode('livekit');
+        if (lkRoom) {
+          try {
+            lkRoom.removeAllListeners();
+            await lkRoom.disconnect();
+          } catch {
+            // ignore stale disconnect errors
+          }
+          lkRoom = null;
+          roomRef.current = null;
+        }
+        // Reset stale remote DOM audio elements before attaching fresh tracks
+        audioBox.innerHTML = '';
+
         const room = new Room({
           adaptiveStream: true,
           dynacast: true,
@@ -169,21 +202,115 @@ export function useClassroomMedia({
             .forEach((el) => el.remove());
         });
 
+        room.on(RoomEvent.Reconnecting, () => {
+          if (active) setMediaReconnecting(true);
+        });
+
+        room.on(RoomEvent.Reconnected, () => {
+          if (!active) return;
+          retryAttempt = 0;
+          setMediaReconnecting(false);
+          socketRef.current?.emit('rtc:media-state', {
+            micOn: wantMicRef.current,
+            camOn: wantCamRef.current,
+          });
+        });
+
+        room.on(RoomEvent.Disconnected, () => {
+          if (!active) return;
+          setMediaReconnecting(true);
+          setLkRemoteCams(new Map());
+          setLkRemoteScreen(null);
+          setLkScreenSharing(false);
+          setLkLocalScreen(null);
+          scheduleRetry();
+        });
+
         await room.connect(res.url, res.token);
-      })
-      .catch((err) => {
+        if (!active) {
+          void room.disconnect();
+          return;
+        }
+        retryAttempt = 0;
+        setMediaReconnecting(false);
+
+        if (isReconnect) {
+          if (wantMicRef.current) {
+            try {
+              await room.localParticipant.setMicrophoneEnabled(true);
+              setLkMicOn(true);
+            } catch {
+              wantMicRef.current = false;
+              setLkMicOn(false);
+            }
+          }
+          if (wantCamRef.current) {
+            try {
+              await room.localParticipant.setCameraEnabled(true);
+              const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+              const mediaTrack = pub?.track?.mediaStreamTrack;
+              setLkLocalCam(mediaTrack ? new MediaStream([mediaTrack]) : null);
+              setLkCamOn(true);
+            } catch {
+              wantCamRef.current = false;
+              setLkCamOn(false);
+              setLkLocalCam(null);
+            }
+          }
+          socketRef.current?.emit('rtc:media-state', {
+            micOn: wantMicRef.current,
+            camOn: wantCamRef.current,
+            screenSharing: false,
+          });
+        }
+      } catch (err) {
         if (!active) return;
-        onMediaError(
-          err instanceof Error
-            ? `Media server unavailable, falling back to P2P (${err.message})`
-            : 'Media server unavailable, falling back to P2P.'
-        );
-        setMode('p2p');
-      });
+        if (!isReconnect) {
+          onMediaError(
+            err instanceof Error
+              ? `Media server unavailable, falling back to P2P (${err.message})`
+              : 'Media server unavailable, falling back to P2P.'
+          );
+          setMode('p2p');
+          setMediaReconnecting(false);
+        } else {
+          setMediaReconnecting(true);
+          scheduleRetry();
+        }
+      } finally {
+        connecting = false;
+      }
+    };
+
+    const scheduleRetry = () => {
+      if (!active) return;
+      clearRetry();
+      const delayMs = Math.min(8000, 1200 * Math.pow(1.6, retryAttempt));
+      retryAttempt = Math.min(retryAttempt + 1, 6);
+      retryTimer = window.setTimeout(() => {
+        void connectLiveKit(true);
+      }, delayMs);
+    };
+
+    const onOnline = () => {
+      if (!active) return;
+      const room = roomRef.current;
+      if (!room || room.state === 'disconnected') {
+        retryAttempt = 0;
+        clearRetry();
+        void connectLiveKit(true);
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    void connectLiveKit(false);
 
     return () => {
       active = false;
+      clearRetry();
+      window.removeEventListener('online', onOnline);
       if (lkRoom) {
+        lkRoom.removeAllListeners();
         void lkRoom.disconnect();
         roomRef.current = null;
       }
@@ -202,6 +329,7 @@ export function useClassroomMedia({
     try {
       const next = !lkMicOn;
       await room.localParticipant.setMicrophoneEnabled(next);
+      wantMicRef.current = next;
       setLkMicOn(next);
       emitMediaState({ micOn: next });
     } catch (err) {
@@ -221,6 +349,7 @@ export function useClassroomMedia({
     try {
       const next = !lkCamOn;
       await room.localParticipant.setCameraEnabled(next);
+      wantCamRef.current = next;
       setLkCamOn(next);
       if (next) {
         const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
@@ -305,9 +434,11 @@ export function useClassroomMedia({
       const room = roomRef.current;
       if (!room) return;
       void room.localParticipant.setMicrophoneEnabled(false);
+      wantMicRef.current = false;
       setLkMicOn(false);
       if (includeCamera) {
         void room.localParticipant.setCameraEnabled(false);
+        wantCamRef.current = false;
         setLkCamOn(false);
         setLkLocalCam(null);
       }
@@ -333,6 +464,7 @@ export function useClassroomMedia({
   if (mode === 'livekit') {
     return {
       mode,
+      mediaReconnecting,
       micOn: lkMicOn,
       camOn: lkCamOn,
       screenSharing: lkScreenSharing,
@@ -354,6 +486,7 @@ export function useClassroomMedia({
 
   return {
     mode,
+    mediaReconnecting: false,
     micOn: p2p.micOn,
     camOn: p2p.camOn,
     screenSharing: p2p.screenSharing,

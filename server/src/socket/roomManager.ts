@@ -17,6 +17,7 @@ import {
   AnnotationTool,
   PublicUser,
   RoomParticipant,
+  WhiteboardViewport,
 } from '../types.js';
 import { sanitizeText } from '../utils/security.js';
 
@@ -37,6 +38,7 @@ interface RoomState {
   allowStudentAnnotations: boolean;
   allowStudentAV: boolean;
   whiteboardActive: boolean;
+  whiteboardView: WhiteboardViewport;
   sharedCode: SharedCodeState;
 }
 
@@ -46,12 +48,27 @@ const VALID_ANNOTATION_TOOLS: AnnotationTool[] = [
   'rect',
   'circle',
   'text',
+  'image',
 ];
 
-function clamp01(n: unknown): number {
+const DATA_IMAGE_REGEX = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+function clampCoord(n: unknown): number {
   const num = Number(n);
   if (!Number.isFinite(num)) return 0;
-  return Math.max(0, Math.min(1, num));
+  return Math.max(-20, Math.min(20, num));
+}
+
+function sanitizeViewport(raw: unknown): WhiteboardViewport {
+  if (!raw || typeof raw !== 'object') return { panX: 0, panY: 0, zoom: 1 };
+  const obj = raw as Record<string, unknown>;
+  const zoomRaw = Number(obj.zoom);
+  const zoom = Number.isFinite(zoomRaw) ? Math.max(0.25, Math.min(3, zoomRaw)) : 1;
+  const panXRaw = Number(obj.panX);
+  const panYRaw = Number(obj.panY);
+  const panX = Number.isFinite(panXRaw) ? Math.max(-10, Math.min(10, panXRaw)) : 0;
+  const panY = Number.isFinite(panYRaw) ? Math.max(-10, Math.min(10, panYRaw)) : 0;
+  return { panX, panY, zoom };
 }
 
 function sanitizeAnnotation(raw: unknown, user: PublicUser): AnnotationItem | null {
@@ -65,7 +82,7 @@ function sanitizeAnnotation(raw: unknown, user: PublicUser): AnnotationItem | nu
     .filter((p) => p && typeof p === 'object')
     .map((p) => {
       const pt = p as Record<string, unknown>;
-      return { x: clamp01(pt.x), y: clamp01(pt.y) };
+      return { x: clampCoord(pt.x), y: clampCoord(pt.y) };
     });
 
   if (points.length === 0) return null;
@@ -83,6 +100,28 @@ function sanitizeAnnotation(raw: unknown, user: PublicUser): AnnotationItem | nu
   const id = sanitizeText(obj.id, 64) || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const text = tool === 'text' ? sanitizeText(obj.text, 240) : undefined;
 
+  let imageData: string | undefined;
+  let width: number | undefined;
+  let height: number | undefined;
+  if (tool === 'image') {
+    if (
+      typeof obj.imageData === 'string' &&
+      obj.imageData.length <= 1_400_000 &&
+      DATA_IMAGE_REGEX.test(obj.imageData)
+    ) {
+      imageData = obj.imageData;
+    } else if (typeof obj.imageData === 'undefined') {
+      // Allow updates that omit imageData to preserve existing server copy
+      imageData = undefined;
+    } else {
+      return null;
+    }
+    const w = Number(obj.width);
+    const h = Number(obj.height);
+    width = Number.isFinite(w) ? Math.max(0.04, Math.min(4, w)) : 0.36;
+    height = Number.isFinite(h) ? Math.max(0.04, Math.min(4, h)) : 0.27;
+  }
+
   return {
     id,
     tool,
@@ -90,6 +129,7 @@ function sanitizeAnnotation(raw: unknown, user: PublicUser): AnnotationItem | nu
     strokeWidth,
     points,
     text,
+    ...(tool === 'image' ? { imageData, width, height } : {}),
     authorId: user.id,
     authorName: user.fullName,
     createdAt: Date.now(),
@@ -141,6 +181,7 @@ export class RoomManager {
       allowStudentAnnotations: meeting.allow_student_annotations === 1,
       allowStudentAV: meeting.allow_student_av === 1,
       whiteboardActive: false,
+      whiteboardView: { panX: 0, panY: 0, zoom: 1 },
       sharedCode: {
         code: meeting.shared_code || '',
         title: meeting.shared_code_title || 'Example Program',
@@ -297,6 +338,29 @@ export class RoomManager {
           return;
         }
 
+        // Remove stale ghost socket for the same user (e.g., IP change / WiFi->hotspot reconnect)
+        for (const [oldSocketId, existing] of Array.from(room.participants.entries())) {
+          if (oldSocketId !== socket.id && existing.userId === user.id) {
+            const oldSock = this.io.sockets.sockets.get(oldSocketId);
+            if (!oldSock || !oldSock.connected) {
+              const oldAtt = room.attendanceIds.get(oldSocketId);
+              if (oldAtt) {
+                recordLeave(oldAtt);
+                room.attendanceIds.delete(oldSocketId);
+              }
+              room.participants.delete(oldSocketId);
+              this.socketToRoom.delete(oldSocketId);
+              this.io.to(meetingId).emit('room:user-left', {
+                socketId: oldSocketId,
+                userId: existing.userId,
+                fullName: existing.fullName,
+                role: existing.role,
+                participantCount: room.participants.size,
+              });
+            }
+          }
+        }
+
         const participant: RoomParticipant = {
           socketId: socket.id,
           userId: user.id,
@@ -332,6 +396,7 @@ export class RoomManager {
           allowStudentAnnotations: room.allowStudentAnnotations,
           allowStudentAV: room.allowStudentAV,
           whiteboardActive: room.whiteboardActive,
+          whiteboardView: room.whiteboardView,
           sharedCode: room.sharedCode,
         });
 
@@ -526,6 +591,17 @@ export class RoomManager {
         if (!room || !this.canAnnotate(user, room)) return;
         const item = sanitizeAnnotation(payload?.item, user);
         if (!item) return;
+        if (item.tool === 'image') {
+          if (!item.imageData) return;
+          const imgCount = room.annotations.filter((a) => a.tool === 'image').length;
+          if (imgCount >= 15) {
+            const oldestIdx = room.annotations.findIndex((a) => a.tool === 'image');
+            if (oldestIdx !== -1) {
+              const [removed] = room.annotations.splice(oldestIdx, 1);
+              this.io.to(meetingId).emit('annotation:delete', { id: removed.id });
+            }
+          }
+        }
         room.annotations.push(item);
         if (room.annotations.length > 500) {
           room.annotations.shift();
@@ -550,6 +626,13 @@ export class RoomManager {
           color: incoming.color,
           strokeWidth: incoming.strokeWidth,
           text: incoming.text,
+          ...(existing.tool === 'image'
+            ? {
+                width: incoming.width ?? existing.width,
+                height: incoming.height ?? existing.height,
+                imageData: existing.imageData,
+              }
+            : {}),
         };
         this.io.to(meetingId).emit('annotation:update', { item: room.annotations[idx] });
       });
@@ -613,10 +696,20 @@ export class RoomManager {
         socket.to(meetingId).emit('annotation:pointer', {
           authorId: user.id,
           authorName: user.fullName,
-          x: clamp01(payload?.x),
-          y: clamp01(payload?.y),
+          x: clampCoord(payload?.x),
+          y: clampCoord(payload?.y),
           active: Boolean(payload?.active),
         });
+      });
+
+      socket.on('whiteboard:viewport', (payload: { view?: unknown }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room) return;
+        room.whiteboardView = sanitizeViewport(payload?.view);
+        socket.to(meetingId).emit('whiteboard:viewport', { view: room.whiteboardView });
       });
 
       // --- Chat & Announcements ---
