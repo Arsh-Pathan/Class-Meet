@@ -42,9 +42,18 @@ authRouter.post('/admin/login', (req, res) => {
   res.json({ user: publicUser });
 });
 
+const ALLOWED_DEPARTMENTS = new Set([
+  'Computer Engineering',
+  'ENTC',
+  'Information Technology',
+  'Automobile Engineering',
+]);
+
+const ROLL_NUMBER_REGEX = /^[A-Z]+[0-9]+$/;
+
 authRouter.post('/student/register', (req, res) => {
   const fullName = sanitizeText(req.body?.fullName, 120);
-  const rollNumber = sanitizeText(req.body?.rollNumber, 40);
+  const rollNumber = sanitizeText(req.body?.rollNumber, 20).toUpperCase().replace(/\s+/g, '');
   const department = sanitizeText(req.body?.department, 80);
   const classYear = sanitizeText(req.body?.classYear, 40);
   const emailRaw = sanitizeText(req.body?.email, 160);
@@ -54,11 +63,15 @@ authRouter.post('/student/register', (req, res) => {
     return;
   }
   if (!rollNumber) {
-    res.status(400).json({ error: 'Please enter your college roll number.' });
+    res.status(400).json({ error: 'Please enter your roll number (e.g., A1, B12).' });
     return;
   }
-  if (!department) {
-    res.status(400).json({ error: 'Please select your department.' });
+  if (!ROLL_NUMBER_REGEX.test(rollNumber)) {
+    res.status(400).json({ error: 'Enter roll number as Division + Roll No (e.g., A1, B12).' });
+    return;
+  }
+  if (!ALLOWED_DEPARTMENTS.has(department)) {
+    res.status(400).json({ error: 'Please select a valid department.' });
     return;
   }
   if (!classYear) {

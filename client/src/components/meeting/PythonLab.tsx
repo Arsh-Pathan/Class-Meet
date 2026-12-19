@@ -9,6 +9,7 @@ import {
   Check,
   Copy,
   Eraser,
+  ExternalLink,
   Maximize2,
   Minimize2,
   Play,
@@ -67,6 +68,7 @@ interface PythonLabProps {
   onClose: () => void;
   hasNewTeacherCode: boolean;
   onSeenTeacherCode: () => void;
+  standalone?: boolean;
 }
 
 export function PythonLab({
@@ -79,6 +81,7 @@ export function PythonLab({
   onClose,
   hasNewTeacherCode,
   onSeenTeacherCode,
+  standalone = false,
 }: PythonLabProps) {
   const storageKey = `classmate_py_${meetingId}`;
   const [activeTab, setActiveTab] = useState<'workspace' | 'teacher'>('workspace');
@@ -375,6 +378,16 @@ export function PythonLab({
     window.setTimeout(() => setJustCopied(false), 2000);
   };
 
+  const handleOpenInNewPage = () => {
+    try {
+      localStorage.setItem(storageKey, codeRef.current);
+    } catch {
+      // ignore storage errors
+    }
+    const targetUrl = meetingId && meetingId !== 'standalone' ? `/m/${encodeURIComponent(meetingId)}/lab` : '/lab';
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <section
       aria-label="Python Code Lab"
@@ -424,24 +437,40 @@ export function PythonLab({
         </div>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            aria-label={expanded ? 'Exit expanded code view' : 'Expand Python Lab'}
-            title={expanded ? 'Split view' : 'Expand'}
-            className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 sm:flex"
-          >
-            {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Python Lab"
-            title="Close Python Lab"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!standalone && (
+            <button
+              type="button"
+              onClick={handleOpenInNewPage}
+              aria-label="Open Python editor in a new page"
+              title="Open in new tab"
+              className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-[#E8F0FE] hover:text-[#1557B0]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">New page</span>
+            </button>
+          )}
+          {!standalone && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-label={expanded ? 'Exit expanded code view' : 'Expand Python Lab'}
+              title={expanded ? 'Split view' : 'Expand'}
+              className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 sm:flex"
+            >
+              {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          )}
+          {!standalone && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Python Lab"
+              title="Close Python Lab"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -505,7 +534,7 @@ export function PythonLab({
         </div>
 
         {/* Teacher Sharing Controls */}
-        {isAdmin && (
+        {isAdmin && !standalone && (
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"

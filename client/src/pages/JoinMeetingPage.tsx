@@ -11,15 +11,13 @@ import type { PublicMeetingSummary } from '../types';
 import { MeetingRoomPage } from './MeetingRoomPage';
 
 const DEPARTMENTS = [
-  'AI & Machine Learning',
   'Computer Engineering',
+  'ENTC',
   'Information Technology',
-  'Electronics & Telecommunication',
-  'Mechanical Engineering',
-  'Civil Engineering',
-  'First Year Engineering (FE)',
-  'Other',
+  'Automobile Engineering',
 ];
+
+const ROLL_NUMBER_REGEX = /^[A-Z]+[0-9]+$/;
 
 const CLASS_YEARS = ['FE', 'SE', 'TE', 'BE'];
 
@@ -36,7 +34,7 @@ export function JoinMeetingPage() {
   // Student Registration form
   const [fullName, setFullName] = useState('');
   const [rollNumber, setRollNumber] = useState('');
-  const [department, setDepartment] = useState('AI & Machine Learning');
+  const [department, setDepartment] = useState(DEPARTMENTS[0]);
   const [classYear, setClassYear] = useState('FE');
   const [email, setEmail] = useState('');
   const [formError, setFormError] = useState('');
@@ -106,8 +104,14 @@ export function JoinMeetingPage() {
       nameRef.current?.focus();
       return;
     }
-    if (!rollNumber.trim()) {
-      setFormError('Please enter your college roll number.');
+    const cleanedRoll = rollNumber.trim().toUpperCase().replace(/\s+/g, '');
+    if (!cleanedRoll) {
+      setFormError('Please enter your roll number (e.g., A1, B12).');
+      rollRef.current?.focus();
+      return;
+    }
+    if (!ROLL_NUMBER_REGEX.test(cleanedRoll)) {
+      setFormError('Enter roll number as Division + Roll No (e.g., A1, B12).');
       rollRef.current?.focus();
       return;
     }
@@ -121,7 +125,7 @@ export function JoinMeetingPage() {
     try {
       const { user: student } = await api.studentRegister({
         fullName: fullName.trim(),
-        rollNumber: rollNumber.trim(),
+        rollNumber: cleanedRoll,
         department,
         classYear,
         email: email.trim() || undefined,
@@ -366,7 +370,7 @@ export function JoinMeetingPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                       <label htmlFor="st-roll" className="mb-1.5 block text-sm font-medium text-slate-800">
-                        College Roll Number <span className="text-[#D93025]">*</span>
+                        Roll Number <span className="text-[#D93025]">*</span>
                       </label>
                       <input
                         ref={rollRef}
@@ -379,12 +383,13 @@ export function JoinMeetingPage() {
                         spellCheck={false}
                         value={rollNumber}
                         onChange={(e) => {
-                          setRollNumber(e.target.value);
+                          setRollNumber(e.target.value.toUpperCase().replace(/\s+/g, ''));
                           if (formError) setFormError('');
                         }}
-                        placeholder="e.g., AIML-104"
-                        className="cm-input"
+                        placeholder="e.g., A1 or B12"
+                        className="cm-input font-mono uppercase"
                       />
+                      <p className="mt-1 text-xs text-slate-500">Division + Roll No (e.g., A1, B1)</p>
                     </div>
 
                     <div>
