@@ -49,12 +49,16 @@ export const api = {
 
   // Meetings
   getPublicMeeting: (id: string) =>
-    request<{ meeting: PublicMeetingSummary }>(`/api/meetings/${encodeURIComponent(id)}/public`),
+    request<{ meeting: PublicMeetingSummary }>(
+      `/api/meetings/${encodeURIComponent(id)}/public`,
+      { cache: 'no-store' }
+    ),
   getMeeting: (id: string) =>
     request<{ meeting: MeetingDTO; messages: ChatMessageDTO[] }>(
       `/api/meetings/${encodeURIComponent(id)}`
     ),
-  listMeetings: () => request<{ meetings: MeetingDTO[] }>('/api/meetings'),
+  listMeetings: () =>
+    request<{ meetings: MeetingDTO[] }>('/api/meetings', { cache: 'no-store' }),
   createMeeting: (payload: {
     title: string;
     description?: string;
@@ -89,7 +93,7 @@ export const api = {
     ),
 
   // Admin
-  getStats: () => request<{ stats: AdminStats }>('/api/admin/stats'),
+  getStats: () => request<{ stats: AdminStats }>('/api/admin/stats', { cache: 'no-store' }),
   listStudents: (q = '') =>
     request<{ students: StudentRecord[] }>(
       `/api/admin/students${q ? `?q=${encodeURIComponent(q)}` : ''}`

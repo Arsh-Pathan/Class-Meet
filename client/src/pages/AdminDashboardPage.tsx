@@ -87,6 +87,26 @@ export function AdminDashboardPage() {
       return;
     }
     void loadAll();
+
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void loadAll();
+      }
+    }, 4000);
+
+    const onVisible = () => {
+      if (!document.hidden) {
+        void loadAll();
+      }
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [authLoading, user, navigate, loadAll]);
 
   const handleCopyLink = async (meeting: MeetingDTO) => {

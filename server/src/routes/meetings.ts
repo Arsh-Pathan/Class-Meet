@@ -33,6 +33,7 @@ export function createMeetingsRouter(getRoomManager: () => RoomManager | null): 
 
   // Public meeting summary so students opening a shared link see the lecture title immediately
   router.get('/:id/public', (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const id = sanitizeText(req.params.id, 32).toLowerCase();
     const meeting = getMeetingById(id);
     if (!meeting) {
@@ -54,6 +55,7 @@ export function createMeetingsRouter(getRoomManager: () => RoomManager | null): 
 
   // List all meetings (admin only)
   router.get('/', requireAdmin, (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const origin = getRequestOrigin(req);
     const rm = getRoomManager();
     const meetings = listMeetings().map((row) =>

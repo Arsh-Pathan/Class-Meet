@@ -489,29 +489,6 @@ export function PythonLab({
                 <Eraser className="h-3.5 w-3.5" />
                 Clear
               </button>
-
-              <select
-                aria-label="Load Python example program"
-                defaultValue=""
-                onChange={(e) => {
-                  const found = PYTHON_EXAMPLES.find((ex) => ex.id === e.target.value);
-                  if (found) {
-                    syncEditorContent(found.code);
-                    setExampleTitle(found.label);
-                  }
-                  e.target.value = '';
-                }}
-                className="h-[34px] rounded-full border border-slate-200 bg-white px-3 py-0 text-xs font-semibold leading-none text-slate-700 focus:border-[#1A73E8] focus:outline-none"
-              >
-                <option value="" disabled>
-                  Examples…
-                </option>
-                {PYTHON_EXAMPLES.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.label}
-                  </option>
-                ))}
-              </select>
             </>
           )}
 

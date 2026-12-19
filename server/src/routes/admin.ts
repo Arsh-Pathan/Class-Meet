@@ -9,6 +9,7 @@ export function createAdminRouter(getRoomManager: () => RoomManager | null): Rou
   router.use(requireAdmin);
 
   router.get('/stats', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
     const stats = getAdminStats();
     const activeParticipants = getRoomManager()?.getTotalLiveParticipants() ?? 0;
     res.json({ stats: { ...stats, activeParticipants } });

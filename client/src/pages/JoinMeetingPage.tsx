@@ -47,26 +47,55 @@ export function JoinMeetingPage() {
   const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (joinedRoom) return;
     let active = true;
-    setMeetingLoading(true);
-    setMeetingError('');
-    api
-      .getPublicMeeting(normalizedId)
-      .then((res) => {
-        if (active) setMeeting(res.meeting);
-      })
-      .catch((err) => {
-        if (active) {
-          setMeetingError(err instanceof Error ? err.message : 'Meeting not found.');
-        }
-      })
-      .finally(() => {
-        if (active) setMeetingLoading(false);
-      });
+
+    const fetchSummary = (initial = false) => {
+      if (initial) {
+        setMeetingLoading(true);
+        setMeetingError('');
+      }
+      api
+        .getPublicMeeting(normalizedId)
+        .then((res) => {
+          if (active) {
+            setMeeting(res.meeting);
+            setMeetingError('');
+          }
+        })
+        .catch((err) => {
+          if (active && initial) {
+            setMeetingError(err instanceof Error ? err.message : 'Meeting not found.');
+          }
+        })
+        .finally(() => {
+          if (active && initial) setMeetingLoading(false);
+        });
+    };
+
+    fetchSummary(true);
+
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        fetchSummary(false);
+      }
+    }, 2000);
+
+    const onFocusOrVisible = () => {
+      if (!document.hidden) {
+        fetchSummary(false);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
     return () => {
       active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [normalizedId]);
+  }, [normalizedId, joinedRoom]);
 
   const handleRegisterAndJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,9 +214,27 @@ export function JoinMeetingPage() {
         <div className="grid w-full items-center gap-8 lg:grid-cols-12">
           {/* Left: Meeting Info Summary */}
           <div className="lg:col-span-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-[#E6F4EA] px-3 py-1 text-xs font-semibold text-[#1E8E3E]">
-              <Radio className="h-3.5 w-3.5" />
-              {meeting.status === 'live' ? 'Live Now' : meeting.status === 'upcoming' ? 'Ready to Start' : 'Ended'}
+            <div
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${
+                meeting.status === 'live'
+                  ? 'border-emerald-200 bg-[#E6F4EA] text-[#1E8E3E]'
+                  : meeting.status === 'ended'
+                    ? 'border-slate-200 bg-slate-100 text-slate-600'
+                    : 'border-[#C2D7FB] bg-[#E8F0FE] text-[#1557B0]'
+              }`}
+            >
+              {meeting.status === 'live' || meeting.liveCount > 0 ? (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#1E8E3E]" />
+              ) : (
+                <Radio className="h-3.5 w-3.5" />
+              )}
+              {meeting.status === 'live'
+                ? 'Live Now'
+                : meeting.status === 'upcoming'
+                  ? meeting.liveCount > 0
+                    ? 'Waiting for host'
+                    : 'Ready to Start'
+                  : 'Ended'}
             </div>
 
             <h1 className="mt-3 text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
