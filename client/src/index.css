@@ -116,38 +116,38 @@ dialog::backdrop {
   box-shadow: 0 0 0 3px rgba(217, 48, 37, 0.16);
 }
 
-/* CodeMirror sizing & clean classroom styling */
+/* CodeMirror sizing & clean Google Light Studio styling */
 .cm-editor-wrapper .cm-editor {
   height: 100%;
   font-family: var(--cm-font-mono);
   font-size: 13.5px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #ffffff;
+  color: #1f2937;
 }
 
 .cm-editor-wrapper .cm-scroller {
   overflow: auto;
   font-family: var(--cm-font-mono);
-  line-height: 1.65;
+  line-height: 1.68;
 }
 
 .cm-editor-wrapper .cm-gutters {
-  background: #0b1120;
-  color: #64748b;
-  border-right: 1px solid #1e293b;
+  background: #f8fafc;
+  color: #94a3b8;
+  border-right: 1px solid #e2e8f0;
 }
 
 .cm-editor-wrapper .cm-activeLine {
-  background: rgba(56, 189, 248, 0.08);
+  background: #eef5ff;
 }
 
 .cm-editor-wrapper .cm-activeLineGutter {
-  background: rgba(56, 189, 248, 0.12);
-  color: #93c5fd;
+  background: #e8f0fe;
+  color: #1a73e8;
 }
 
 .cm-editor-wrapper .cm-cursor {
-  border-left-color: #60a5fa;
+  border-left-color: #1a73e8;
   border-left-width: 2px;
 }
 

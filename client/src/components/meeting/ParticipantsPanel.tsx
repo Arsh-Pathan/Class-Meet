@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { RoomParticipant } from '../../types';
+import { UserAvatar } from '../UserAvatar';
 
 interface ParticipantsPanelProps {
   participants: RoomParticipant[];
@@ -156,13 +157,12 @@ export function ParticipantsPanel({
                 className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 hover:bg-slate-50"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${
-                      p.role === 'admin' ? 'bg-[#1A73E8]' : 'bg-slate-600'
-                    }`}
-                  >
-                    {p.fullName.charAt(0).toUpperCase()}
-                  </div>
+                  <UserAvatar
+                    userId={p.userId}
+                    fullName={p.fullName}
+                    role={p.role}
+                    size={36}
+                  />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-slate-900">
                       {p.fullName}{' '}

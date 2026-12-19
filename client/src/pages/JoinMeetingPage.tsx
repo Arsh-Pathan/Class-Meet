@@ -4,6 +4,7 @@ import { ArrowRight, CalendarX, LogOut, Radio, UserCheck, Users } from 'lucide-r
 import { ClassMateLogo } from '../components/ClassMateLogo';
 import { InstitutionLogos } from '../components/InstitutionLogos';
 import { PoweredByCodeHost } from '../components/PoweredByCodeHost';
+import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import type { PublicMeetingSummary } from '../types';
@@ -189,7 +190,7 @@ export function JoinMeetingPage() {
               {meeting.status === 'live' ? 'Live Now' : meeting.status === 'upcoming' ? 'Ready to Start' : 'Ended'}
             </div>
 
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <h1 className="mt-3 text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               {meeting.title}
             </h1>
             {meeting.description && (
@@ -222,9 +223,12 @@ export function JoinMeetingPage() {
             {user ? (
               <div className="rounded-3xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#E8F0FE] text-lg font-bold text-[#1A73E8]">
-                    {user.fullName.charAt(0).toUpperCase()}
-                  </div>
+                  <UserAvatar
+                    userId={user.id}
+                    fullName={user.fullName}
+                    role={user.role}
+                    size={48}
+                  />
                   <div>
                     <h2 className="text-lg font-bold text-slate-900">Ready to join?</h2>
                     <p className="text-sm text-slate-600">

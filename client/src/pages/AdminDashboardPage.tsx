@@ -19,6 +19,7 @@ import { ClassMateLogo } from '../components/ClassMateLogo';
 import { InstitutionLogos } from '../components/InstitutionLogos';
 import { ModalDialog } from '../components/ModalDialog';
 import { PoweredByCodeHost } from '../components/PoweredByCodeHost';
+import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { api, buildMeetingShareUrl, copyToClipboard } from '../lib/api';
 import type { AdminStats, AttendanceRecord, MeetingDTO, StudentRecord } from '../types';
@@ -435,7 +436,12 @@ export function AdminDashboardPage() {
                     <tbody className="divide-y divide-slate-100">
                       {students.map((st) => (
                         <tr key={st.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-3 font-medium text-slate-900">{st.fullName}</td>
+                          <td className="px-4 py-3 font-medium text-slate-900">
+                            <span className="inline-flex items-center gap-2.5">
+                              <UserAvatar userId={st.id} fullName={st.fullName} role="student" size={32} />
+                              <span>{st.fullName}</span>
+                            </span>
+                          </td>
                           <td className="px-4 py-3 font-mono text-xs text-slate-700">
                             {st.rollNumber || '—'}
                           </td>

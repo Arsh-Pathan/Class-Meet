@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hand, Mic, MicOff, MonitorUp, Presentation } from 'lucide-react';
+import { UserAvatar } from '../UserAvatar';
 import type { AnnotationItem, AnnotationTool, RoomParticipant } from '../../types';
 import { AnnotationCanvas, type RemotePointer } from './AnnotationCanvas';
 import { AnnotationToolbar } from './AnnotationToolbar';
@@ -151,8 +152,8 @@ export function VideoStage(props: VideoStageProps) {
       {/* Main Presentation Stage OR Participant Grid */}
       <div
         ref={containerRef}
-        className={`relative flex-1 overflow-hidden rounded-2xl border border-white/10 ${
-          whiteboardActive ? 'cm-whiteboard-bg' : 'bg-[#12151C]'
+        className={`relative flex-1 overflow-hidden rounded-2xl border border-slate-200 shadow-xs ${
+          whiteboardActive ? 'cm-whiteboard-bg' : hasPresentation ? 'bg-[#F1F5F9]' : 'bg-white'
         }`}
       >
         {hasPresentation ? (
@@ -212,7 +213,7 @@ export function VideoStage(props: VideoStageProps) {
             </div>
 
             {/* Subtle top-left presenter badge */}
-            <div className="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md">
+            <div className="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/92 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-[#34A853]" />
               {whiteboardActive
                 ? 'Live Whiteboard'
@@ -225,14 +226,14 @@ export function VideoStage(props: VideoStageProps) {
           /* No screen share active — Clean Google Meet style Tile Grid */
           <div className="flex h-full w-full flex-col items-center justify-center p-4">
             {participants.length === 1 && isAdmin ? (
-              <div className="max-w-md rounded-3xl border border-white/10 bg-[#20242E] p-8 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1A73E8]/20 text-blue-400">
+              <div className="max-w-md rounded-3xl border border-slate-200 bg-[#F8FAFC] p-8 text-center shadow-xs">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#E8F0FE] text-[#1A73E8]">
                   <MonitorUp className="h-7 w-7" />
                 </div>
-                <h2 className="mt-4 text-lg font-bold text-white">
+                <h2 className="mt-4 text-lg font-bold text-slate-900">
                   Ready to teach your Python lecture?
                 </h2>
-                <p className="mt-1.5 text-sm text-slate-400">
+                <p className="mt-1.5 text-sm text-slate-600">
                   Share your screen (VS Code, slides, or browser), or open the live whiteboard
                   to draw and explain concepts right away.
                 </p>
@@ -240,7 +241,7 @@ export function VideoStage(props: VideoStageProps) {
                   <button
                     type="button"
                     onClick={props.onStartScreenShare}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1A73E8] px-5 text-sm font-semibold text-white hover:bg-[#1557B0]"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1A73E8] px-5 text-sm font-semibold text-white shadow-xs hover:bg-[#1557B0]"
                   >
                     <MonitorUp className="h-4 w-4" />
                     Share Screen
@@ -248,7 +249,7 @@ export function VideoStage(props: VideoStageProps) {
                   <button
                     type="button"
                     onClick={props.onToggleWhiteboard}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full border border-white/15 bg-white/10 px-5 text-sm font-semibold text-white hover:bg-white/15"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full border border-[#C2D7FB] bg-[#E8F0FE] px-5 text-sm font-semibold text-[#1557B0] hover:bg-[#D2E3FC]"
                   >
                     <Presentation className="h-4 w-4" />
                     Open Whiteboard
@@ -308,9 +309,9 @@ export function VideoStage(props: VideoStageProps) {
 
       {/* Compact Filmstrip when presenting */}
       {hasPresentation && participants.length > 0 && (
-        <div className="cm-scroll-dark flex h-[86px] shrink-0 gap-2 overflow-x-auto pb-0.5">
+        <div className="cm-scroll-light flex h-[92px] shrink-0 gap-2 overflow-x-auto pb-0.5">
           {participants.slice(0, 12).map((p) => (
-            <div key={p.socketId} className="w-[148px] shrink-0">
+            <div key={p.socketId} className="w-[156px] shrink-0">
               <ParticipantTile
                 compact
                 participant={p}
@@ -354,23 +355,13 @@ function ParticipantTile({
     }
   }, [stream, participant.camOn, participant.micOn]);
 
-  const initials = participant.fullName
-    .split(/\s+/)
-    .map((n) => n[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
-  const avatarColor =
-    participant.role === 'admin' ? 'bg-[#1A73E8]' : 'bg-slate-600';
-
   return (
     <div
-      className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl border bg-[#232731] ${
+      className={`relative flex w-full items-center justify-center overflow-hidden rounded-2xl border bg-white shadow-2xs ${
         participant.handRaised
-          ? 'border-amber-400 ring-1 ring-amber-400/50'
-          : 'border-white/10'
-      } ${compact ? 'h-full' : 'aspect-video min-h-[160px]'}`}
+          ? 'border-[#F9AB00] ring-2 ring-[#FEF7E0]'
+          : 'border-slate-200'
+      } ${compact ? 'h-full' : 'aspect-video min-h-[168px]'}`}
     >
       {/* Keep hidden audio element attached when cam is off and mic is on */}
       <video
@@ -382,33 +373,35 @@ function ParticipantTile({
       />
 
       {!showVideo && (
-        <div
-          className={`flex items-center justify-center rounded-full font-bold text-white ${avatarColor} ${
-            compact ? 'h-9 w-9 text-xs' : 'h-16 w-16 text-xl'
-          }`}
-        >
-          {initials || '?'}
-        </div>
+        <UserAvatar
+          userId={participant.userId}
+          fullName={participant.fullName}
+          role={participant.role}
+          size={compact ? 48 : 80}
+          className={compact ? '-translate-y-1.5' : '-translate-y-2'}
+        />
       )}
 
       {/* Hand raised indicator */}
       {participant.handRaised && (
-        <div className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#F9AB00] text-slate-900 shadow-sm">
+        <div className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#FEF7E0] text-[#B06000] ring-1 ring-[#FDE293] shadow-xs">
           <Hand className="h-3.5 w-3.5" />
         </div>
       )}
 
       {/* Name badge */}
       <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-1">
-        <span className="truncate rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+        <span className="truncate rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-slate-800 shadow-2xs backdrop-blur-xs">
           {isSelf ? `${participant.fullName} (You)` : participant.fullName}
           {participant.role === 'admin' && !compact && (
-            <span className="ml-1.5 text-blue-300">• Teacher</span>
+            <span className="ml-1.5 text-[#1A73E8]">• Teacher</span>
           )}
         </span>
         <span
-          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-            participant.micOn ? 'bg-black/60 text-emerald-400' : 'bg-black/60 text-red-400'
+          className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full border shadow-2xs ${
+            participant.micOn
+              ? 'border-emerald-200 bg-[#E6F4EA] text-[#1E8E3E]'
+              : 'border-red-200 bg-[#FCE8E6] text-[#D93025]'
           }`}
           aria-label={participant.micOn ? 'Microphone on' : 'Microphone off'}
         >

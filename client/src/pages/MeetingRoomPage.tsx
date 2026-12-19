@@ -18,6 +18,8 @@ import {
   Users,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { ClassMateLogo } from '../components/ClassMateLogo';
@@ -31,6 +33,7 @@ import { VideoStage } from '../components/meeting/VideoStage';
 import { useAuth } from '../context/AuthContext';
 import { useClassroomMedia } from '../hooks/useClassroomMedia';
 import { buildMeetingShareUrl, copyToClipboard } from '../lib/api';
+import { isSoundEnabled, setSoundEnabled, sounds } from '../lib/sounds';
 import type {
   AnnotationItem,
   AnnotationTool,
@@ -76,6 +79,21 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
   const [pythonExpanded, setPythonExpanded] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [sfxOn, setSfxOn] = useState(() => isSoundEnabled());
+  const [meetingClock, setMeetingClock] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  );
+
+  useEffect(() => {
+    const id = window.setInterval(
+      () =>
+        setMeetingClock(
+          new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        ),
+      30_000
+    );
+    return () => window.clearInterval(id);
+  }, []);
 
   // Annotations
   const [annotationOpen, setAnnotationOpen] = useState(false);
@@ -215,6 +233,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         setAllowStudentAV(state.allowStudentAV);
         setWhiteboardActive(state.whiteboardActive);
         setSharedCode(state.sharedCode);
+        sounds.join();
 
         // Initiate WebRTC connections to existing peers
         for (const p of state.participants) {
@@ -233,6 +252,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
           return [...prev, payload.participant];
         });
         pushToast(`${payload.participant.fullName} joined`, 'success');
+        sounds.join();
         rtc.connectToPeer(payload.participant.socketId);
       }
     );
@@ -243,6 +263,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         setParticipants((prev) => prev.filter((p) => p.socketId !== payload.socketId));
         rtc.removePeer(payload.socketId);
         pushToast(`${payload.fullName} left`, 'info');
+        sounds.leave();
       }
     );
 
@@ -364,6 +385,9 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       setMessages((prev) => [...prev, payload.message]);
       if (payload.message.isAnnouncement) {
         setBannerAnnouncement(payload.message);
+        sounds.announcement();
+      } else if (payload.message.userId !== user?.id) {
+        sounds.chat();
       }
       if (sidePanelRef.current !== 'chat') {
         setUnreadChat((c) => c + 1);
@@ -381,6 +405,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         );
         if (payload.handRaised) {
           pushToast(`${payload.fullName} raised their hand`, 'info');
+          sounds.handRaise();
         }
       }
     );
@@ -393,6 +418,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         if (payload.notify && !isAdmin) {
           setHasNewTeacherCode(true);
           pushToast(`${payload.sharedBy || 'Teacher'} shared Python code in Python Lab`, 'success');
+          sounds.codeShared();
         }
         if (payload.reset) {
           setHasNewTeacherCode(false);
@@ -465,11 +491,11 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
 
   if (endedNotice) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#181B22] p-6 text-center text-white">
-        <ClassMateLogo size={42} dark />
-        <div className="mt-6 w-full max-w-md rounded-3xl border border-white/10 bg-[#232731] p-8">
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center text-slate-900">
+        <ClassMateLogo size={42} />
+        <div className="mt-6 w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
           <h1 className="text-xl font-bold">{endedNotice}</h1>
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-slate-500">
             Thank you for joining <strong>{initialTitle}</strong>.
           </p>
           <button
@@ -481,48 +507,57 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
           </button>
         </div>
         <div className="mt-6">
-          <PoweredByCodeHost dark compact />
+          <PoweredByCodeHost compact />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#181B22] text-white">
-      {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#14171F] px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <ClassMateLogo size={30} showWordmark={false} dark />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-sm font-bold text-white sm:text-base">
-                {initialTitle}
-              </h1>
-              <span className="hidden items-center gap-1 rounded-full bg-[#1E8E3E]/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 sm:inline-flex">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                {connected ? 'LIVE' : 'CONNECTING'}
-              </span>
-            </div>
-            <p className="hidden truncate font-mono text-[11px] text-slate-400 sm:block">
-              {meetingId}
-            </p>
-          </div>
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#F8FAFC] text-slate-900">
+      {/* Slim, Clean Google-Meet Top Bar */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <ClassMateLogo size={28} showWordmark={false} />
+          <h1 className="truncate text-sm font-bold text-slate-900 sm:text-[15px]">
+            {initialTitle}
+          </h1>
+          <span className="hidden items-center gap-1 rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[10px] font-bold text-[#1E8E3E] sm:inline-flex">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#1E8E3E]" />
+            {connected ? 'LIVE' : 'CONNECTING'}
+          </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden lg:block">
-            <PoweredByCodeHost dark compact />
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !sfxOn;
+              setSfxOn(next);
+              setSoundEnabled(next);
+              if (next) sounds.toggle(true);
+            }}
+            aria-pressed={sfxOn}
+            aria-label={sfxOn ? 'Mute sound effects' : 'Enable sound effects'}
+            title={sfxOn ? 'Sound effects on' : 'Sound effects muted'}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+              sfxOn
+                ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                : 'border-red-200 bg-[#FCE8E6] text-[#D93025]'
+            }`}
+          >
+            {sfxOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
 
           <button
             type="button"
             onClick={handleCopyInvite}
             title="Copy shareable meeting link"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-200 transition-colors hover:bg-white/10"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-[#C2D7FB] hover:bg-[#E8F0FE] hover:text-[#1557B0]"
           >
             {copiedInvite ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <Check className="h-3.5 w-3.5 text-[#1E8E3E]" />
                 <span className="hidden sm:inline">Copied</span>
               </>
             ) : (
@@ -533,15 +568,9 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
-            aria-label={`Show participants (${participants.length} online)`}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10"
-          >
-            <Users className="h-3.5 w-3.5 text-blue-400" />
-            <span>{participants.length}</span>
-          </button>
+          <div className="hidden md:block">
+            <PoweredByCodeHost compact />
+          </div>
         </div>
       </header>
 
@@ -549,12 +578,12 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       {bannerAnnouncement && (
         <div
           role="status"
-          className="flex shrink-0 items-center justify-between gap-3 border-b border-blue-400/30 bg-[#1A73E8]/25 px-4 py-2 text-xs text-blue-100 sm:text-sm"
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-[#C2D7FB] bg-[#E8F0FE] px-4 py-2 text-xs text-[#1557B0] sm:text-sm"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <Megaphone className="h-4 w-4 shrink-0 text-blue-300" />
+            <Megaphone className="h-4 w-4 shrink-0 text-[#1A73E8]" />
             <span className="truncate">
-              <strong className="font-semibold text-white">Announcement:</strong>{' '}
+              <strong className="font-semibold text-[#0F172A]">Announcement:</strong>{' '}
               {bannerAnnouncement.content}
             </span>
           </div>
@@ -562,7 +591,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             type="button"
             onClick={() => setBannerAnnouncement(null)}
             aria-label="Dismiss announcement"
-            className="shrink-0 rounded-full p-1 text-blue-200 hover:bg-white/10 hover:text-white"
+            className="shrink-0 rounded-full p-1 text-[#1557B0] hover:bg-[#D2E3FC]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -698,12 +727,12 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             {toasts.map((t) => (
               <div
                 key={t.id}
-                className={`cm-toast-enter rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md ${
+                className={`cm-toast-enter rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-md backdrop-blur-md ${
                   t.tone === 'success'
-                    ? 'border-emerald-400/30 bg-[#0F291E]/90 text-emerald-200'
+                    ? 'border-emerald-200 bg-[#E6F4EA] text-[#1E8E3E]'
                     : t.tone === 'warn'
-                      ? 'border-amber-400/30 bg-[#2C1F0A]/90 text-amber-200'
-                      : 'border-white/15 bg-[#1F2430]/95 text-slate-100'
+                      ? 'border-amber-200 bg-[#FEF7E0] text-[#B06000]'
+                      : 'border-slate-200 bg-white text-slate-800'
                 }`}
               >
                 {t.text}
@@ -713,12 +742,27 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         )}
       </main>
 
-      {/* Bottom Google-Meet-style Control Bar */}
-      <footer className="flex h-[72px] shrink-0 items-center justify-center border-t border-white/10 bg-[#14171F] px-2 sm:px-4">
+      {/* Authentic 3-Zone Google Meet Bottom Control Bar */}
+      <footer className="flex h-[76px] shrink-0 items-center justify-between gap-2 border-t border-slate-200/80 bg-white px-3 sm:px-5">
+        {/* Left Zone: Clock & Meeting Code */}
+        <div className="hidden min-w-[180px] items-center gap-2.5 text-sm font-medium text-slate-700 md:flex">
+          <span className="tabular-nums">{meetingClock}</span>
+          <span className="h-4 w-px bg-slate-300" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            title="Click to copy meeting link"
+            className="truncate font-mono text-xs font-semibold text-slate-600 transition-colors hover:text-[#1A73E8]"
+          >
+            {meetingId}
+          </button>
+        </div>
+
+        {/* Center Zone: Core Controls */}
         <div
           role="toolbar"
           aria-label="Meeting controls"
-          className="flex max-w-full items-center gap-1.5 overflow-x-auto py-1 sm:gap-2.5"
+          className="mx-auto flex max-w-full items-center gap-1.5 overflow-x-auto py-1 sm:gap-2.5"
         >
           {/* Mic */}
           <ControlButton
@@ -726,7 +770,10 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             danger={!rtc.micOn}
             disabled={!isAdmin && !allowStudentAV}
             label={rtc.micOn ? 'Mute microphone' : 'Unmute microphone'}
-            onClick={() => void rtc.toggleMic()}
+            onClick={() => {
+              sounds.toggle(!rtc.micOn);
+              void rtc.toggleMic();
+            }}
           >
             {rtc.micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
           </ControlButton>
@@ -737,7 +784,10 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             danger={!rtc.camOn}
             disabled={!isAdmin && !allowStudentAV}
             label={rtc.camOn ? 'Turn off camera' : 'Turn on camera'}
-            onClick={() => void rtc.toggleCam()}
+            onClick={() => {
+              sounds.toggle(!rtc.camOn);
+              void rtc.toggleCam();
+            }}
           >
             {rtc.camOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
           </ControlButton>
@@ -803,14 +853,14 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             title="Python Lab"
             className={`relative inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition-colors sm:px-4 ${
               pythonOpen
-                ? 'bg-[#1A73E8] text-white'
-                : 'bg-[#2B303C] text-slate-100 hover:bg-[#3A4050]'
+                ? 'bg-[#1A73E8] text-white shadow-xs'
+                : 'bg-[#F1F5F9] text-slate-800 hover:bg-slate-200'
             }`}
           >
             <Code2 className="h-4.5 w-4.5" />
             <span className="hidden sm:inline">Python Lab</span>
             {hasNewTeacherCode && !pythonOpen && (
-              <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#34A853] ring-2 ring-[#14171F]" />
+              <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#34A853] ring-2 ring-white" />
             )}
           </button>
 
@@ -826,7 +876,64 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
             </ControlButton>
           )}
 
-          {/* Chat */}
+          {/* Mobile utility buttons inline */}
+          <div className="flex items-center gap-1.5 md:hidden">
+            <ControlButton
+              active={sidePanel === 'chat'}
+              highlight={sidePanel === 'chat'}
+              label="Toggle chat"
+              onClick={() => {
+                setSidePanel((p) => {
+                  const next = p === 'chat' ? 'none' : 'chat';
+                  if (next === 'chat') setUnreadChat(0);
+                  return next;
+                });
+              }}
+            >
+              <MessageSquare className="h-5 w-5" />
+            </ControlButton>
+            <ControlButton
+              active={sidePanel === 'participants'}
+              highlight={sidePanel === 'participants'}
+              label="Toggle participants"
+              onClick={() =>
+                setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))
+              }
+            >
+              <Users className="h-5 w-5" />
+            </ControlButton>
+          </div>
+
+          {/* Leave / End Call */}
+          <button
+            type="button"
+            onClick={() => (isAdmin ? setLeaveDialogOpen(true) : handleLeave())}
+            aria-label={isAdmin ? 'Leave or end meeting' : 'Leave meeting'}
+            title={isAdmin ? 'Leave or end meeting' : 'Leave meeting'}
+            className="ml-1 inline-flex h-11 min-w-[60px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#D93025] px-4 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B3261E]"
+          >
+            <PhoneOff className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Right Zone: People & Chat Utility Icons (Google Meet placement) */}
+        <div className="hidden min-w-[180px] items-center justify-end gap-2 md:flex">
+          <div className="relative">
+            <ControlButton
+              active={sidePanel === 'participants'}
+              highlight={sidePanel === 'participants'}
+              label={`Show participants (${participants.length} online)`}
+              onClick={() =>
+                setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))
+              }
+            >
+              <Users className="h-5 w-5" />
+            </ControlButton>
+            <span className="pointer-events-none absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-700 px-1 text-[10px] font-bold text-white">
+              {participants.length}
+            </span>
+          </div>
+
           <div className="relative">
             <ControlButton
               active={sidePanel === 'chat'}
@@ -848,29 +955,6 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
               </span>
             )}
           </div>
-
-          {/* Participants */}
-          <ControlButton
-            active={sidePanel === 'participants'}
-            highlight={sidePanel === 'participants'}
-            label="Toggle participants"
-            onClick={() =>
-              setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))
-            }
-          >
-            <Users className="h-5 w-5" />
-          </ControlButton>
-
-          {/* Leave / End Call */}
-          <button
-            type="button"
-            onClick={() => (isAdmin ? setLeaveDialogOpen(true) : handleLeave())}
-            aria-label={isAdmin ? 'Leave or end meeting' : 'Leave meeting'}
-            title={isAdmin ? 'Leave or end meeting' : 'Leave meeting'}
-            className="ml-1 inline-flex h-11 min-w-[56px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#D93025] px-4 text-xs font-bold text-white transition-colors hover:bg-[#B3261E]"
-          >
-            <PhoneOff className="h-5 w-5" />
-          </button>
         </div>
       </footer>
 
@@ -934,10 +1018,10 @@ function ControlButton({
   onClick: () => void;
   children: React.ReactNode;
 }) {
-  let styles = 'bg-[#2B303C] text-slate-100 hover:bg-[#3A4050]';
-  if (highlight) styles = 'bg-[#1A73E8] text-white hover:bg-[#1557B0]';
-  else if (amber) styles = 'bg-[#F9AB00] text-slate-900 hover:bg-amber-400';
-  else if (danger) styles = 'bg-[#3C2224] text-red-300 hover:bg-[#4D292C]';
+  let styles = 'bg-[#F1F5F9] text-slate-700 hover:bg-slate-200';
+  if (highlight) styles = 'bg-[#1A73E8] text-white shadow-xs hover:bg-[#1557B0]';
+  else if (amber) styles = 'bg-[#FEF7E0] text-[#B06000] ring-1 ring-[#FDE293] hover:bg-[#FEEFC3]';
+  else if (danger) styles = 'bg-[#FCE8E6] text-[#D93025] hover:bg-[#FAD2CF]';
 
   return (
     <button

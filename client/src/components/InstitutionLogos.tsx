@@ -12,28 +12,28 @@ export function InstitutionLogos({
   if (variant === 'lockup') {
     return (
       <div
-        className="flex flex-wrap items-center gap-4"
+        className="flex flex-wrap items-center gap-5"
         aria-label="Hosted by Dhole Patil Education Society and AIML Club"
       >
         <div className="flex items-center gap-2.5">
           <img
             src="/assets/dpes-logo.png"
             alt="DPES — Dhole Patil Education Society"
-            className="h-11 w-auto object-contain"
+            className="h-12 w-auto object-contain"
           />
         </div>
-        <span className="h-9 w-px bg-slate-200" aria-hidden="true" />
-        <div className="flex items-center gap-2.5">
+        <span className="h-10 w-px bg-slate-200" aria-hidden="true" />
+        <div className="flex items-center gap-3">
           <img
             src="/assets/aiml-club-logo.png"
             alt="DPES AIML Club"
-            className="h-12 w-12 shrink-0 object-contain"
+            className="h-14 w-14 shrink-0 object-contain"
           />
           <div className="leading-tight">
-            <div className={`text-xs font-bold ${dark ? 'text-white' : 'text-slate-800'}`}>
+            <div className={`text-sm font-bold ${dark ? 'text-white' : 'text-slate-800'}`}>
               AIML Club
             </div>
-            <div className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <div className={`text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
               DPES • Est. 2026
             </div>
           </div>

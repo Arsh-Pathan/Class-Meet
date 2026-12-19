@@ -67,7 +67,7 @@ export function AnnotationToolbar({
     <div
       role="toolbar"
       aria-label="Screen annotation tools"
-      className="pointer-events-auto flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-center gap-1 rounded-2xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-slate-700 shadow-lg backdrop-blur-md"
+      className="pointer-events-auto flex max-w-[calc(100%-1.5rem)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200 bg-white/98 px-2 py-1.5 text-slate-700 shadow-lg backdrop-blur-md"
     >
       {/* Drawing tools */}
       <div role="group" aria-label="Annotation tools" className="flex items-center gap-0.5">
@@ -93,10 +93,10 @@ export function AnnotationToolbar({
         })}
       </div>
 
-      <span role="separator" aria-orientation="vertical" className="mx-1 h-6 w-px bg-slate-200" />
+      <span role="separator" aria-orientation="vertical" className="mx-0.5 h-5 w-px shrink-0 bg-slate-200" />
 
       {/* Color swatches */}
-      <div role="group" aria-label="Colors" className="flex items-center gap-1">
+      <div role="group" aria-label="Colors" className="flex shrink-0 items-center gap-0.5">
         {COLORS.map((c) => {
           const active = color.toLowerCase() === c.hex.toLowerCase();
           return (
@@ -196,17 +196,17 @@ export function AnnotationToolbar({
             onClick={() => onToggleStudentAnnotations(!allowStudentAnnotations)}
             aria-pressed={allowStudentAnnotations}
             title="Allow students to draw on the shared screen"
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
-              allowStudentAnnotations
-                ? 'bg-[#E6F4EA] text-[#1E8E3E]'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">
-              {allowStudentAnnotations ? 'Students: On' : 'Students: Off'}
-            </span>
-          </button>
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                allowStudentAnnotations
+                  ? 'bg-[#E6F4EA] text-[#1E8E3E]'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">
+                {allowStudentAnnotations ? 'Students: On' : 'Students: Off'}
+              </span>
+            </button>
         </>
       )}
     </div>
