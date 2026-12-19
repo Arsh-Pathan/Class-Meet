@@ -40,7 +40,9 @@ export function createMeetingsRouter(getRoomManager: () => RoomManager | null): 
       res.status(404).json({ error: 'Meeting not found. Please check the link and try again.' });
       return;
     }
-    const liveCount = getRoomManager()?.getLiveCount(meeting.id) ?? 0;
+    const rm = getRoomManager();
+    const liveCount = rm?.getLiveCount(meeting.id) ?? 0;
+    const waitingCount = rm?.getWaitingCount(meeting.id) ?? 0;
     res.json({
       meeting: {
         id: meeting.id,
@@ -49,6 +51,7 @@ export function createMeetingsRouter(getRoomManager: () => RoomManager | null): 
         status: meeting.status,
         hostName: meeting.host_name || config.adminName,
         liveCount,
+        waitingCount,
       },
     });
   });
@@ -192,6 +195,9 @@ export function createMeetingsRouter(getRoomManager: () => RoomManager | null): 
       closeOpenAttendanceForMeeting(id);
       rm?.endMeetingRoom(id);
     } else {
+      if (status === 'live') {
+        rm?.notifyMeetingStarted(id);
+      }
       rm?.syncRoomSettings(id, {
         allowStudentAnnotations: updated.allow_student_annotations === 1,
         allowStudentAV: updated.allow_student_av === 1,

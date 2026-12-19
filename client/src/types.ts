@@ -44,6 +44,7 @@ export interface PublicMeetingSummary {
   status: MeetingStatus;
   hostName: string;
   liveCount: number;
+  waitingCount?: number;
 }
 
 export interface AttendanceRecord {

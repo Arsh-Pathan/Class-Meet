@@ -67,6 +67,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
   const [unreadChat, setUnreadChat] = useState(0);
   const [bannerAnnouncement, setBannerAnnouncement] = useState<ChatMessageDTO | null>(null);
   const [endedNotice, setEndedNotice] = useState<string | null>(null);
+  const [waitingNotice, setWaitingNotice] = useState<string | null>(null);
 
   // Classroom permissions & stage state
   const [allowStudentAnnotations, setAllowStudentAnnotations] = useState(false);
@@ -137,6 +138,10 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
     isAdmin,
     onMediaError: useCallback((msg: string) => pushToast(msg, 'warn'), [pushToast]),
   });
+
+  // Always read latest rtc methods inside Socket.IO handlers (fixes Mute All stale closure!)
+  const rtcRef = useRef(rtc);
+  rtcRef.current = rtc;
 
   const canAnnotate = isAdmin || allowStudentAnnotations;
   const selfParticipant = participants.find((p) => p.socketId === selfSocketId);
@@ -233,12 +238,13 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         setAllowStudentAV(state.allowStudentAV);
         setWhiteboardActive(state.whiteboardActive);
         setSharedCode(state.sharedCode);
+        setWaitingNotice(null);
         sounds.join();
 
         // Initiate WebRTC connections to existing peers
         for (const p of state.participants) {
           if (p.socketId !== state.selfSocketId) {
-            rtc.connectToPeer(p.socketId);
+            rtcRef.current.connectToPeer(p.socketId);
           }
         }
       }
@@ -253,7 +259,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         });
         pushToast(`${payload.participant.fullName} joined`, 'success');
         sounds.join();
-        rtc.connectToPeer(payload.participant.socketId);
+        rtcRef.current.connectToPeer(payload.participant.socketId);
       }
     );
 
@@ -261,7 +267,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       'room:user-left',
       (payload: { socketId: string; fullName: string }) => {
         setParticipants((prev) => prev.filter((p) => p.socketId !== payload.socketId));
-        rtc.removePeer(payload.socketId);
+        rtcRef.current.removePeer(payload.socketId);
         pushToast(`${payload.fullName} left`, 'info');
         sounds.leave();
       }
@@ -277,7 +283,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
 
     s.on('room:force-mute', (payload: { includeCamera: boolean }) => {
       if (!isAdmin) {
-        rtc.forceMuteLocal(payload.includeCamera);
+        rtcRef.current.forceMuteLocal(payload.includeCamera);
         pushToast(
           payload.includeCamera
             ? 'The teacher turned off student microphones & cameras.'
@@ -285,6 +291,26 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
           'warn'
         );
       }
+    });
+
+    s.on('room:mute-all-done', (payload: { mutedCount: number }) => {
+      if (isAdmin) {
+        pushToast(
+          payload.mutedCount > 0
+            ? `Muted ${payload.mutedCount} student microphone(s).`
+            : 'No students to mute yet.',
+          'info'
+        );
+      }
+    });
+
+    s.on('room:waiting', (payload: { message: string }) => {
+      setWaitingNotice(payload.message || 'Waiting for the teacher to start the class…');
+    });
+
+    s.on('room:started', () => {
+      setWaitingNotice(null);
+      s.emit('room:join', { meetingId });
     });
 
     s.on('room:ended', (payload: { message: string }) => {
@@ -489,6 +515,34 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       )
     : null;
 
+  if (waitingNotice) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center text-slate-900">
+        <ClassMateLogo size={42} />
+        <div className="mt-6 w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#E8F0FE]">
+            <span className="h-4 w-4 animate-ping rounded-full bg-[#1A73E8]" />
+          </div>
+          <h1 className="text-balance text-xl font-bold text-slate-900">{initialTitle}</h1>
+          <p className="mt-2 text-sm text-slate-600">{waitingNotice}</p>
+          <p className="mt-1.5 text-xs text-slate-400">
+            You will join automatically as soon as your teacher starts the session.
+          </p>
+          <button
+            type="button"
+            onClick={handleLeave}
+            className="mt-6 inline-flex min-h-[42px] items-center justify-center rounded-full border border-slate-200 bg-white px-6 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Leave Waiting Room
+          </button>
+        </div>
+        <div className="mt-6">
+          <PoweredByCodeHost compact />
+        </div>
+      </div>
+    );
+  }
+
   if (endedNotice) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center text-slate-900">
@@ -602,7 +656,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       <main className="relative flex min-h-0 flex-1 gap-2.5 overflow-hidden p-2.5 sm:p-3">
         {/* Stage (hidden on mobile when Python Lab expanded, or on desktop when expanded) */}
         <div
-          className={`min-w-0 flex-1 ${
+          className={`min-h-0 min-w-0 flex-1 ${
             pythonOpen && pythonExpanded ? 'hidden' : 'block'
           } ${pythonOpen ? 'hidden lg:block lg:w-[54%] lg:flex-none' : ''}`}
         >

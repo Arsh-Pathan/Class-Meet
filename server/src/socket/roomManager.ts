@@ -158,6 +158,14 @@ export class RoomManager {
     return this.rooms.get(meetingId)?.participants.size ?? 0;
   }
 
+  public getWaitingCount(meetingId: string): number {
+    return this.io.sockets.adapter.rooms.get(`wait:${meetingId}`)?.size ?? 0;
+  }
+
+  public notifyMeetingStarted(meetingId: string): void {
+    this.io.to(`wait:${meetingId}`).emit('room:started', { meetingId });
+  }
+
   public getTotalLiveParticipants(): number {
     let total = 0;
     for (const room of this.rooms.values()) {
@@ -262,12 +270,25 @@ export class RoomManager {
           return;
         }
 
-        // Leave any previous room this socket was in
+        // Real waiting room: hold students in wait lobby until teacher starts the class
+        if (meeting.status === 'upcoming' && user.role !== 'admin') {
+          this.leaveCurrentRoom(socket);
+          socket.join(`wait:${meetingId}`);
+          socket.emit('room:waiting', {
+            meetingId,
+            message: 'Waiting for the teacher to start the class…',
+          });
+          return;
+        }
+
+        // Leave waiting room & any previous room this socket was in
+        socket.leave(`wait:${meetingId}`);
         this.leaveCurrentRoom(socket);
 
         // Auto-start upcoming (or reopen ended if admin joins)
         if (user.role === 'admin' && meeting.status !== 'live') {
           updateMeeting(meetingId, { status: 'live' });
+          this.notifyMeetingStarted(meetingId);
         }
 
         const room = this.getOrCreateRoom(meetingId);
@@ -352,7 +373,21 @@ export class RoomManager {
         updateMeeting(meetingId, { allowStudentAV: allow });
         this.syncRoomSettings(meetingId, { allowStudentAV: allow });
         if (!allow) {
-          this.io.to(meetingId).emit('room:force-mute', { includeCamera: true });
+          const room = this.rooms.get(meetingId);
+          if (room) {
+            for (const [sid, p] of room.participants.entries()) {
+              if (p.role === 'admin') continue;
+              p.micOn = false;
+              p.camOn = false;
+              this.io.to(meetingId).emit('rtc:media-state', {
+                socketId: sid,
+                micOn: false,
+                camOn: false,
+                screenSharing: p.screenSharing,
+              });
+              this.io.to(sid).emit('room:force-mute', { includeCamera: true });
+            }
+          }
         }
       });
 
@@ -360,7 +395,22 @@ export class RoomManager {
         if (user.role !== 'admin') return;
         const meetingId = this.socketToRoom.get(socket.id);
         if (!meetingId) return;
-        socket.to(meetingId).emit('room:force-mute', { includeCamera: false });
+        const room = this.rooms.get(meetingId);
+        if (!room) return;
+        let mutedCount = 0;
+        for (const [sid, p] of room.participants.entries()) {
+          if (p.role === 'admin') continue;
+          p.micOn = false;
+          mutedCount += 1;
+          this.io.to(meetingId).emit('rtc:media-state', {
+            socketId: sid,
+            micOn: false,
+            camOn: p.camOn,
+            screenSharing: p.screenSharing,
+          });
+          this.io.to(sid).emit('room:force-mute', { includeCamera: false });
+        }
+        socket.emit('room:mute-all-done', { mutedCount });
       });
 
       socket.on('room:kick', (payload: { targetSocketId?: string }) => {

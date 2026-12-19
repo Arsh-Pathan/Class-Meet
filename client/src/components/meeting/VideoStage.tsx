@@ -223,10 +223,10 @@ export function VideoStage(props: VideoStageProps) {
             </div>
           </>
         ) : (
-          /* No screen share active — Clean Google Meet style Tile Grid */
-          <div className="flex h-full w-full flex-col items-center justify-center p-4">
+          /* No screen share active — Clean Google Meet style Tile Grid (fits viewport cleanly, zero clipping) */
+          <div className="cm-scroll-light flex h-full w-full min-h-0 flex-col items-center justify-center overflow-y-auto p-3 sm:p-4">
             {participants.length === 1 && isAdmin ? (
-              <div className="max-w-md rounded-3xl border border-slate-200 bg-[#F8FAFC] p-8 text-center shadow-xs">
+              <div className="my-auto max-w-md rounded-3xl border border-slate-200 bg-[#F8FAFC] p-8 text-center shadow-xs">
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#E8F0FE] text-[#1A73E8]">
                   <MonitorUp className="h-7 w-7" />
                 </div>
@@ -258,27 +258,38 @@ export function VideoStage(props: VideoStageProps) {
               </div>
             ) : (
               <div
-                className={`grid w-full max-w-5xl gap-3 ${
+                className={`grid h-full w-full max-w-6xl min-h-0 gap-3 ${
                   participants.length <= 1
-                    ? 'max-w-xl grid-cols-1'
-                    : participants.length <= 4
-                      ? 'grid-cols-1 sm:grid-cols-2'
-                      : 'grid-cols-2 lg:grid-cols-3'
+                    ? 'max-h-[480px] max-w-2xl grid-cols-1 grid-rows-1'
+                    : participants.length === 2
+                      ? 'max-h-[460px] grid-cols-1 grid-rows-2 sm:grid-cols-2 sm:grid-rows-1'
+                      : participants.length <= 4
+                        ? 'grid-cols-1 auto-rows-fr sm:grid-cols-2 sm:grid-rows-2'
+                        : 'grid-cols-2 auto-rows-fr lg:grid-cols-3'
                 }`}
               >
-                {participants.slice(0, 9).map((p) => (
-                  <ParticipantTile
+                {participants.slice(0, 9).map((p, idx) => (
+                  <div
                     key={p.socketId}
-                    participant={p}
-                    isSelf={p.socketId === selfSocketId}
-                    stream={
-                      p.socketId === selfSocketId
-                        ? localCameraStream
-                        : remoteCameraStreams.get(p.socketId) ||
-                          remoteCameraStreams.get(p.userId) ||
-                          null
-                    }
-                  />
+                    className={`min-h-[120px] min-w-0 ${
+                      participants.length === 3 && idx === 2
+                        ? 'sm:col-span-2 sm:mx-auto sm:w-[calc(50%-0.375rem)]'
+                        : ''
+                    }`}
+                  >
+                    <ParticipantTile
+                      participant={p}
+                      isSelf={p.socketId === selfSocketId}
+                      fill
+                      stream={
+                        p.socketId === selfSocketId
+                          ? localCameraStream
+                          : remoteCameraStreams.get(p.socketId) ||
+                            remoteCameraStreams.get(p.userId) ||
+                            null
+                      }
+                    />
+                  </div>
                 ))}
               </div>
             )}
@@ -335,11 +346,13 @@ function ParticipantTile({
   isSelf,
   stream,
   compact = false,
+  fill = false,
 }: {
   participant: RoomParticipant;
   isSelf: boolean;
   stream: MediaStream | null;
   compact?: boolean;
+  fill?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const showVideo = Boolean(stream && participant.camOn && stream.getVideoTracks().length > 0);
@@ -361,7 +374,7 @@ function ParticipantTile({
         participant.handRaised
           ? 'border-[#F9AB00] ring-2 ring-[#FEF7E0]'
           : 'border-slate-200'
-      } ${compact ? 'h-full' : 'aspect-video min-h-[168px]'}`}
+      } ${compact ? 'h-full' : fill ? 'h-full w-full' : 'aspect-video min-h-[168px]'}`}
     >
       {/* Keep hidden audio element attached when cam is off and mic is on */}
       <video

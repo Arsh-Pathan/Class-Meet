@@ -262,6 +262,15 @@ export function JoinMeetingPage() {
                   {meeting.liveCount}
                 </span>
               </div>
+              {(meeting.waitingCount ?? 0) > 0 && (
+                <div className="flex items-center justify-between border-t border-slate-100 pt-2">
+                  <span className="text-slate-500">Waiting in lobby</span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#B06000]">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#F9AB00]" />
+                    {meeting.waitingCount}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -308,7 +317,9 @@ export function JoinMeetingPage() {
                   >
                     {user.role === 'admin' && meeting.status !== 'live'
                       ? 'Start & Join Class'
-                      : 'Join Class Now'}
+                      : meeting.status === 'upcoming'
+                        ? 'Enter Waiting Room'
+                        : 'Join Class Now'}
                     <ArrowRight className="h-4 w-4" />
                   </button>
                   <button
