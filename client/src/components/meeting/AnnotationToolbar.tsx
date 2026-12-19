@@ -1,15 +1,19 @@
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Circle,
   Eraser,
   MousePointer2,
   MoveUpRight,
   Pencil,
+  PictureInPicture2,
   Pointer,
   Square,
   Trash2,
   Type,
   Undo2,
   Users,
+  X,
 } from 'lucide-react';
 import type { AnnotationTool } from '../../types';
 
@@ -32,6 +36,10 @@ const TOOLS: Array<{ id: AnnotationTool; label: string; icon: typeof Pencil }> =
   { id: 'text', label: 'Text Note', icon: Type },
 ];
 
+interface DocumentPiP {
+  requestWindow: (options?: { width?: number; height?: number }) => Promise<Window>;
+}
+
 interface AnnotationToolbarProps {
   tool: AnnotationTool;
   onToolChange: (tool: AnnotationTool) => void;
@@ -46,6 +54,12 @@ interface AnnotationToolbarProps {
   isAdmin: boolean;
   allowStudentAnnotations: boolean;
   onToggleStudentAnnotations: (allow: boolean) => void;
+}
+
+function copyStylesToWindow(targetDoc: Document) {
+  for (const styleSheet of Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))) {
+    targetDoc.head.appendChild(styleSheet.cloneNode(true));
+  }
 }
 
 export function AnnotationToolbar({
@@ -63,14 +77,98 @@ export function AnnotationToolbar({
   allowStudentAnnotations,
   onToggleStudentAnnotations,
 }: AnnotationToolbarProps) {
-  return (
+  const [popWin, setPopWin] = useState<Window | null>(null);
+
+  // Clean up pop-out window on unmount
+  useEffect(() => {
+    return () => {
+      if (popWin && !popWin.closed) {
+        popWin.close();
+      }
+    };
+  }, [popWin]);
+
+  // Forward keyboard shortcuts from inside pop-out window
+  useEffect(() => {
+    if (!popWin) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        onClearAll();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        onUndo();
+      }
+    };
+    const onPageHide = () => setPopWin(null);
+    popWin.addEventListener('keydown', onKeyDown);
+    popWin.addEventListener('pagehide', onPageHide);
+    popWin.addEventListener('beforeunload', onPageHide);
+    return () => {
+      popWin.removeEventListener('keydown', onKeyDown);
+      popWin.removeEventListener('pagehide', onPageHide);
+      popWin.removeEventListener('beforeunload', onPageHide);
+    };
+  }, [popWin, onClearAll, onUndo]);
+
+  const handlePopOut = async () => {
+    if (popWin && !popWin.closed) {
+      popWin.close();
+      setPopWin(null);
+      return;
+    }
+
+    const docPiP = (window as unknown as { documentPictureInPicture?: DocumentPiP })
+      .documentPictureInPicture;
+
+    try {
+      let win: Window | null = null;
+      if (docPiP) {
+        // True always-on-top OS-level floating window (Chrome / Edge)
+        win = await docPiP.requestWindow({
+          width: isAdmin ? 720 : 610,
+          height: 74,
+        });
+      } else {
+        // Clean compact popup fallback for browsers without Document PiP
+        win = window.open(
+          '',
+          'classmate-annotation-toolbar',
+          `popup=yes,width=${isAdmin ? 740 : 620},height=90,resizable=yes`
+        );
+      }
+      if (!win) return;
+
+      win.document.title = 'ClassMate — Annotation Controls';
+      win.document.head.innerHTML = '';
+      win.document.body.innerHTML = '';
+      copyStylesToWindow(win.document);
+      win.document.body.style.margin = '0';
+      win.document.body.style.padding = '8px';
+      win.document.body.style.background = '#F8FAFC';
+      win.document.body.style.display = 'flex';
+      win.document.body.style.alignItems = 'center';
+      win.document.body.style.justifyContent = 'center';
+      win.document.body.style.minHeight = '100vh';
+      win.document.body.style.boxSizing = 'border-box';
+      win.document.body.style.overflow = 'hidden';
+
+      setPopWin(win);
+    } catch {
+      // ignore cancelled popout requests
+    }
+  };
+
+  const toolbarContent = (
     <div
       role="toolbar"
       aria-label="Screen annotation tools"
-      className="cm-no-scrollbar pointer-events-auto flex max-w-[calc(100%-1rem)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200 bg-white/98 px-2 py-1.5 text-slate-700 shadow-lg backdrop-blur-md"
+      className={`cm-no-scrollbar pointer-events-auto flex flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200 bg-white/98 px-2 py-1.5 text-slate-700 shadow-lg backdrop-blur-md ${
+        popWin ? 'max-w-full' : 'max-w-[calc(100%-1rem)]'
+      }`}
     >
       {/* Drawing tools */}
-      <div role="group" aria-label="Annotation tools" className="flex items-center gap-0.5">
+      <div role="group" aria-label="Annotation tools" className="flex shrink-0 items-center gap-0.5">
         {TOOLS.map(({ id, label, icon: Icon }) => {
           const active = tool === id;
           return (
@@ -122,10 +220,10 @@ export function AnnotationToolbar({
         })}
       </div>
 
-      <span role="separator" aria-orientation="vertical" className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
+      <span role="separator" aria-orientation="vertical" className="mx-1 hidden h-6 w-px shrink-0 bg-slate-200 sm:block" />
 
       {/* Stroke width */}
-      <div role="group" aria-label="Line thickness" className="hidden items-center gap-0.5 sm:flex">
+      <div role="group" aria-label="Line thickness" className="hidden shrink-0 items-center gap-0.5 sm:flex">
         {[2, 4, 7].map((w) => {
           const active = strokeWidth === w;
           return (
@@ -149,10 +247,10 @@ export function AnnotationToolbar({
         })}
       </div>
 
-      <span role="separator" aria-orientation="vertical" className="mx-1 h-6 w-px bg-slate-200" />
+      <span role="separator" aria-orientation="vertical" className="mx-1 h-6 w-px shrink-0 bg-slate-200" />
 
       {/* Actions */}
-      <div role="group" aria-label="Annotation actions" className="flex items-center gap-0.5">
+      <div role="group" aria-label="Annotation actions" className="flex shrink-0 items-center gap-0.5">
         {hasSelection && onDeleteSelected && (
           <button
             type="button"
@@ -180,7 +278,7 @@ export function AnnotationToolbar({
           onClick={onClearAll}
           aria-label="Clear all annotations"
           title="Clear all annotations (Ctrl+Shift+X)"
-          className="inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#D93025] transition-colors hover:bg-red-50"
+          className="inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold whitespace-nowrap text-[#D93025] transition-colors hover:bg-red-50"
         >
           <Trash2 className="h-4 w-4" />
           <span className="hidden md:inline">Clear</span>
@@ -190,25 +288,65 @@ export function AnnotationToolbar({
       {/* Teacher quick permission toggle */}
       {isAdmin && (
         <>
-          <span role="separator" aria-orientation="vertical" className="mx-1 h-6 w-px bg-slate-200" />
+          <span role="separator" aria-orientation="vertical" className="mx-1 h-6 w-px shrink-0 bg-slate-200" />
           <button
             type="button"
             onClick={() => onToggleStudentAnnotations(!allowStudentAnnotations)}
             aria-pressed={allowStudentAnnotations}
             title="Allow students to draw on the shared screen"
-              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                allowStudentAnnotations
-                  ? 'bg-[#E6F4EA] text-[#1E8E3E]'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">
-                {allowStudentAnnotations ? 'Students: On' : 'Students: Off'}
-              </span>
-            </button>
+            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              allowStudentAnnotations
+                ? 'bg-[#E6F4EA] text-[#1E8E3E]'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">
+              {allowStudentAnnotations ? 'Students: On' : 'Students: Off'}
+            </span>
+          </button>
         </>
       )}
+
+      {/* Pop Out / Dock Floating Always-on-Top Window */}
+      <span role="separator" aria-orientation="vertical" className="mx-1 hidden h-6 w-px shrink-0 bg-slate-200 sm:block" />
+      <button
+        type="button"
+        onClick={() => void handlePopOut()}
+        aria-label={popWin ? 'Dock annotation toolbar back into meeting' : 'Pop out floating annotation toolbar'}
+        title={popWin ? 'Dock back into meeting' : 'Pop out floating always-on-top toolbar'}
+        className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors sm:flex ${
+          popWin
+            ? 'bg-[#E8F0FE] text-[#1A73E8] hover:bg-[#D2E3FC]'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-[#1A73E8]'
+        }`}
+      >
+        {popWin ? <X className="h-4 w-4" /> : <PictureInPicture2 className="h-4 w-4" />}
+      </button>
     </div>
   );
+
+  if (popWin && !popWin.closed) {
+    return (
+      <>
+        <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#C2D7FB] bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#1557B0] shadow-md backdrop-blur-md">
+          <PictureInPicture2 className="h-3.5 w-3.5" />
+          <span>Toolbar popped out</span>
+          <button
+            type="button"
+            onClick={() => {
+              popWin.close();
+              setPopWin(null);
+            }}
+            className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-bold text-[#1A73E8] hover:bg-[#D2E3FC]"
+          >
+            Dock
+          </button>
+        </div>
+        {createPortal(toolbarContent, popWin.document.body)}
+      </>
+    );
+  }
+
+  return toolbarContent;
 }
