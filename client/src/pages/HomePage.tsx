@@ -228,7 +228,7 @@ export function HomePage() {
               onFocus={() => setPaused(true)}
               onBlur={() => setPaused(false)}
             >
-              <div className="flex w-full max-w-[440px] items-center justify-between gap-2">
+              <div className="flex w-full max-w-[470px] items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={prevSlide}
@@ -238,7 +238,7 @@ export function HomePage() {
                   <ChevronLeft className="h-5 w-5" />
                 </button>
 
-                <div className="aspect-[9/8] w-full max-w-[330px] transition-opacity duration-300">
+                <div className="aspect-[21/19] w-full max-w-[365px] transition-opacity duration-300">
                   {slide.render()}
                 </div>
 

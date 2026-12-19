@@ -6,15 +6,17 @@
 export function SlideJoinIllustration() {
   return (
     <svg
-      viewBox="0 0 360 320"
+      viewBox="0 0 420 380"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className="h-full w-full"
       aria-hidden="true"
     >
-      {/* Soft pastel circular halo */}
-      <circle cx="180" cy="160" r="132" fill="#E8F0FE" />
-      <circle cx="180" cy="160" r="108" fill="#DCE9FD" fillOpacity="0.65" />
+      {/* Generous pastel circular halo */}
+      <circle cx="210" cy="190" r="178" fill="#E8F0FE" />
+      <circle cx="210" cy="190" r="146" fill="#DCE9FD" fillOpacity="0.65" />
+
+      <g transform="translate(30, 30)">
 
       {/* Decorative floating dots & sparkles */}
       <circle cx="72" cy="96" r="8" fill="#34A853" fillOpacity="0.85" />
@@ -111,9 +113,10 @@ export function SlideJoinIllustration() {
       <circle cx="261" cy="66" r="3.2" fill="#FFFFFF" />
       <circle cx="274" cy="66" r="3.2" fill="#FFFFFF" />
       <circle cx="287" cy="66" r="3.2" fill="#FFFFFF" />
+      </g>
 
       <defs>
-        <filter id="cmSoftShadow1" x="44" y="36" width="282" height="250" filterUnits="userSpaceOnUse">
+        <filter id="cmSoftShadow1" x="0" y="0" width="420" height="380" filterUnits="userSpaceOnUse">
           <feDropShadow dx="0" dy="8" stdDeviation="12" floodColor="#1A73E8" floodOpacity="0.14" />
         </filter>
       </defs>
@@ -124,15 +127,17 @@ export function SlideJoinIllustration() {
 export function SlideAnnotateIllustration() {
   return (
     <svg
-      viewBox="0 0 360 320"
+      viewBox="0 0 420 380"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className="h-full w-full"
       aria-hidden="true"
     >
-      {/* Pastel circular backdrop */}
-      <circle cx="180" cy="160" r="132" fill="#E6F4EA" />
-      <circle cx="180" cy="160" r="106" fill="#E8F0FE" fillOpacity="0.85" />
+      {/* Generous pastel circular backdrop */}
+      <circle cx="210" cy="190" r="178" fill="#E6F4EA" />
+      <circle cx="210" cy="190" r="144" fill="#E8F0FE" fillOpacity="0.85" />
+
+      <g transform="translate(30, 30)">
 
       {/* Decorative accents */}
       <circle cx="68" cy="126" r="7" fill="#EA4335" fillOpacity="0.7" />
@@ -242,9 +247,10 @@ export function SlideAnnotateIllustration() {
       {/* Color swatches */}
       <circle cx="240" cy="240" r="6" fill="#EA4335" />
       <circle cx="258" cy="240" r="6" fill="#34A853" />
+      </g>
 
       <defs>
-        <filter id="cmSoftShadow2" x="44" y="56" width="286" height="232" filterUnits="userSpaceOnUse">
+        <filter id="cmSoftShadow2" x="0" y="0" width="420" height="380" filterUnits="userSpaceOnUse">
           <feDropShadow dx="0" dy="8" stdDeviation="12" floodColor="#1557B0" floodOpacity="0.14" />
         </filter>
       </defs>
@@ -255,15 +261,17 @@ export function SlideAnnotateIllustration() {
 export function SlidePythonLabIllustration() {
   return (
     <svg
-      viewBox="0 0 360 320"
+      viewBox="0 0 420 380"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className="h-full w-full"
       aria-hidden="true"
     >
-      {/* Pastel circular backdrop */}
-      <circle cx="180" cy="160" r="132" fill="#FEF7E0" />
-      <circle cx="180" cy="160" r="106" fill="#E8F0FE" fillOpacity="0.7" />
+      {/* Generous pastel circular backdrop */}
+      <circle cx="210" cy="190" r="178" fill="#FEF7E0" />
+      <circle cx="210" cy="190" r="144" fill="#E8F0FE" fillOpacity="0.7" />
+
+      <g transform="translate(30, 30)">
 
       {/* Decorative accents */}
       <circle cx="292" cy="112" r="8" fill="#34A853" fillOpacity="0.8" />
@@ -391,9 +399,10 @@ export function SlidePythonLabIllustration() {
       >
         Runs in browser
       </text>
+      </g>
 
       <defs>
-        <filter id="cmSoftShadow3" x="30" y="42" width="296" height="236" filterUnits="userSpaceOnUse">
+        <filter id="cmSoftShadow3" x="0" y="0" width="420" height="380" filterUnits="userSpaceOnUse">
           <feDropShadow dx="0" dy="8" stdDeviation="12" floodColor="#0F172A" floodOpacity="0.13" />
         </filter>
       </defs>
