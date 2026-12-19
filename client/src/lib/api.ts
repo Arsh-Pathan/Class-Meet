@@ -29,10 +29,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   // Auth
   me: () => request<{ user: PublicUser | null }>('/api/auth/me'),
-  adminLogin: (email: string, password: string) =>
+  adminLogin: (email: string, password: string, rememberMe = true) =>
     request<{ user: PublicUser }>('/api/auth/admin/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, rememberMe }),
     }),
   studentRegister: (payload: {
     fullName: string;

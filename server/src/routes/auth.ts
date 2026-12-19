@@ -34,9 +34,10 @@ authRouter.post('/admin/login', (req, res) => {
   }
 
   touchUserLastSeen(admin.id);
+  const rememberMe = req.body?.rememberMe !== false;
   const publicUser = toPublicUser(admin);
-  const token = signSessionToken(publicUser);
-  setSessionCookie(req, res, token);
+  const token = signSessionToken(publicUser, rememberMe);
+  setSessionCookie(req, res, token, rememberMe);
 
   res.json({ user: publicUser });
 });

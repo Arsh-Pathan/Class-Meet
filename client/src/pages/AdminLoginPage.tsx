@@ -14,6 +14,7 @@ export function AdminLoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const emailRef = useRef<HTMLInputElement>(null);
@@ -57,7 +58,7 @@ export function AdminLoginPage() {
 
     setSubmitting(true);
     try {
-      const { user: loggedIn } = await api.adminLogin(email.trim(), password);
+      const { user: loggedIn } = await api.adminLogin(email.trim(), password, rememberMe);
       setUser(loggedIn);
       navigate('/admin', { replace: true });
     } catch (err) {
@@ -149,6 +150,16 @@ export function AdminLoginPage() {
                 </button>
               </div>
             </div>
+
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700 select-none">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#1A73E8]"
+              />
+              Keep me signed in on this device (30 days)
+            </label>
 
             {error && (
               <div

@@ -89,13 +89,13 @@ export function initDatabase(): void {
       ON chat_messages(meeting_id, created_at ASC);
   `);
 
-  // Seed default administrator if none exists
+  // Ensure configured administrator exists and stays synced with .env
   const existingAdmin = db
-    .prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
-    .get() as { id: string } | undefined;
+    .prepare("SELECT id FROM users WHERE role = 'admin' AND lower(email) = lower(?) LIMIT 1")
+    .get(config.adminEmail) as { id: string } | undefined;
 
+  const now = new Date().toISOString();
   if (!existingAdmin) {
-    const now = new Date().toISOString();
     db.prepare(`
       INSERT INTO users (id, role, full_name, email, password_hash, department, created_at, last_seen_at)
       VALUES (?, 'admin', ?, ?, ?, 'Administration', ?, ?)
@@ -107,7 +107,14 @@ export function initDatabase(): void {
       now,
       now
     );
-    logger.info(`Seeded default admin account: ${config.adminEmail}`);
+    logger.info(`Seeded admin account: ${config.adminEmail}`);
+  } else {
+    db.prepare(`
+      UPDATE users
+      SET full_name = ?, password_hash = ?
+      WHERE id = ?
+    `).run(config.adminName, hashPassword(config.adminPassword), existingAdmin.id);
+    logger.info(`Synced admin account credentials from env: ${config.adminEmail}`);
   }
 }
 

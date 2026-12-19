@@ -17,9 +17,11 @@ declare global {
   }
 }
 
-export function signSessionToken(user: PublicUser): string {
+export const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function signSessionToken(user: PublicUser, rememberMe = true): string {
   const payload: SessionTokenPayload = { sub: user.id, role: user.role };
-  return jwt.sign(payload, config.jwtSecret, { expiresIn: '7d' });
+  return jwt.sign(payload, config.jwtSecret, { expiresIn: rememberMe ? '30d' : '1d' });
 }
 
 export function verifySessionToken(token: string | undefined): PublicUser | null {
@@ -53,16 +55,26 @@ export function isRequestSecure(req: Request): boolean {
   if (typeof proto === 'string' && proto.split(',')[0].trim() === 'https') {
     return true;
   }
-  return config.isProduction && config.appUrl.startsWith('https://');
+  return false;
 }
 
-export function setSessionCookie(req: Request, res: Response, token: string): void {
+export function setSessionCookie(
+  req: Request,
+  res: Response,
+  token: string,
+  rememberMe = true
+): void {
   res.cookie(config.cookieName, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: isRequestSecure(req),
     path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    ...(rememberMe
+      ? {
+          maxAge: SESSION_DURATION_MS,
+          expires: new Date(Date.now() + SESSION_DURATION_MS),
+        }
+      : {}),
   });
 }
 
