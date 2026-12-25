@@ -79,6 +79,23 @@ export interface ChatMessageDTO {
   createdAt: string;
 }
 
+export interface PollOptionDTO {
+  id: string;
+  text: string;
+  votes: string[]; // userIds who voted for this option
+}
+
+export interface PollDTO {
+  id: string;
+  meetingId: string;
+  question: string;
+  options: PollOptionDTO[];
+  closed: boolean;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+}
+
 export interface RoomParticipant {
   socketId: string;
   userId: string;

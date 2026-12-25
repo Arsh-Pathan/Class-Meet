@@ -40,6 +40,7 @@ import type {
   AnnotationPoint,
   AnnotationTool,
   ChatMessageDTO,
+  PollDTO,
   RoomParticipant,
   SharedCodeState,
   WhiteboardViewport,
@@ -68,6 +69,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
   const [everConnected, setEverConnected] = useState(false);
   const [participants, setParticipants] = useState<RoomParticipant[]>([]);
   const [messages, setMessages] = useState<ChatMessageDTO[]>([]);
+  const [polls, setPolls] = useState<PollDTO[]>([]);
   const [unreadChat, setUnreadChat] = useState(0);
   const [bannerAnnouncement, setBannerAnnouncement] = useState<ChatMessageDTO | null>(null);
   const [endedNotice, setEndedNotice] = useState<string | null>(null);
@@ -258,6 +260,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         selfSocketId: string;
         participants: RoomParticipant[];
         annotations: AnnotationItem[];
+        polls?: PollDTO[];
         messages: ChatMessageDTO[];
         allowStudentAnnotations: boolean;
         allowStudentAV: boolean;
@@ -268,6 +271,7 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
         setSelfSocketId(state.selfSocketId);
         setParticipants(state.participants);
         setAnnotations(state.annotations);
+        setPolls(state.polls || []);
         setMessages(state.messages);
         setAllowStudentAnnotations(state.allowStudentAnnotations);
         setAllowStudentAV(state.allowStudentAV);
@@ -462,6 +466,24 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
       if (sidePanelRef.current !== 'chat') {
         setUnreadChat((c) => c + 1);
       }
+    });
+
+    // Live Polls
+    s.on('poll:created', (payload: { poll: PollDTO }) => {
+      setPolls((prev) =>
+        prev.some((p) => p.id === payload.poll.id) ? prev : [...prev, payload.poll]
+      );
+      if (payload.poll.createdBy !== user?.id) {
+        pushToast(`New poll: ${payload.poll.question}`, 'info');
+        sounds.announcement();
+      }
+      if (sidePanelRef.current !== 'chat') {
+        setUnreadChat((c) => c + 1);
+      }
+    });
+
+    s.on('poll:updated', (payload: { poll: PollDTO }) => {
+      setPolls((prev) => prev.map((p) => (p.id === payload.poll.id ? payload.poll : p)));
     });
 
     // Hands
@@ -889,11 +911,19 @@ export function MeetingRoomPage({ meetingId, initialTitle, onExit }: MeetingRoom
               {sidePanel === 'chat' ? (
                 <ChatPanel
                   messages={messages}
+                  polls={polls}
                   currentUserId={user?.id || ''}
                   isAdmin={isAdmin}
                   onSend={(content, isAnnouncement) =>
                     socket?.emit('chat:send', { content, isAnnouncement })
                   }
+                  onCreatePoll={(question, options) =>
+                    socket?.emit('poll:create', { question, options })
+                  }
+                  onVotePoll={(pollId, optionId) =>
+                    socket?.emit('poll:vote', { pollId, optionId })
+                  }
+                  onClosePoll={(pollId) => socket?.emit('poll:close', { pollId })}
                   onClose={() => setSidePanel('none')}
                 />
               ) : (

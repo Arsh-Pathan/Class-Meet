@@ -15,6 +15,7 @@ import { PythonExecutionManager } from '../services/pythonRunner.js';
 import {
   AnnotationItem,
   AnnotationTool,
+  PollDTO,
   PublicUser,
   RoomParticipant,
   WhiteboardViewport,
@@ -35,6 +36,7 @@ interface RoomState {
   participants: Map<string, RoomParticipant>; // socketId -> participant
   attendanceIds: Map<string, string>; // socketId -> attendance row id
   annotations: AnnotationItem[];
+  polls: PollDTO[];
   allowStudentAnnotations: boolean;
   allowStudentAV: boolean;
   whiteboardActive: boolean;
@@ -178,6 +180,7 @@ export class RoomManager {
       participants: new Map(),
       attendanceIds: new Map(),
       annotations: [],
+      polls: [],
       allowStudentAnnotations: meeting.allow_student_annotations === 1,
       allowStudentAV: meeting.allow_student_av === 1,
       whiteboardActive: false,
@@ -392,6 +395,7 @@ export class RoomManager {
           selfSocketId: socket.id,
           participants: Array.from(room.participants.values()),
           annotations: room.annotations,
+          polls: room.polls,
           messages: chatHistory,
           allowStudentAnnotations: room.allowStudentAnnotations,
           allowStudentAV: room.allowStudentAV,
@@ -728,6 +732,91 @@ export class RoomManager {
           isAnnouncement,
         });
         this.io.to(meetingId).emit('chat:message', { message });
+      });
+
+      // --- In-Chat Live Polls ---
+      socket.on(
+        'poll:create',
+        (payload: { question?: string; options?: unknown }) => {
+          if (user.role !== 'admin') return;
+          const meetingId = this.socketToRoom.get(socket.id);
+          if (!meetingId) return;
+          const room = this.rooms.get(meetingId);
+          if (!room) return;
+
+          const question = sanitizeText(payload?.question, 240);
+          const rawOpts = Array.isArray(payload?.options) ? payload.options : [];
+          const options = rawOpts
+            .map((o) => sanitizeText(o, 120))
+            .filter((o) => o.length > 0)
+            .slice(0, 6);
+
+          if (!question || options.length < 2) return;
+
+          const poll: PollDTO = {
+            id: `poll-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            meetingId,
+            question,
+            options: options.map((text, idx) => ({
+              id: `opt-${idx}`,
+              text,
+              votes: [],
+            })),
+            closed: false,
+            createdBy: user.id,
+            createdByName: user.fullName,
+            createdAt: new Date().toISOString(),
+          };
+
+          room.polls.push(poll);
+          if (room.polls.length > 50) {
+            room.polls.shift();
+          }
+          this.io.to(meetingId).emit('poll:created', { poll });
+        }
+      );
+
+      socket.on(
+        'poll:vote',
+        (payload: { pollId?: string; optionId?: string }) => {
+          const meetingId = this.socketToRoom.get(socket.id);
+          if (!meetingId) return;
+          const room = this.rooms.get(meetingId);
+          if (!room) return;
+
+          const pollId = sanitizeText(payload?.pollId, 64);
+          const optionId = sanitizeText(payload?.optionId, 32);
+          const poll = room.polls.find((p) => p.id === pollId);
+          if (!poll || poll.closed) return;
+
+          const targetOpt = poll.options.find((o) => o.id === optionId);
+          if (!targetOpt) return;
+
+          // Move user's single vote to the chosen option
+          for (const opt of poll.options) {
+            const idx = opt.votes.indexOf(user.id);
+            if (idx !== -1) {
+              opt.votes.splice(idx, 1);
+            }
+          }
+          targetOpt.votes.push(user.id);
+          this.io.to(meetingId).emit('poll:updated', { poll });
+        }
+      );
+
+      socket.on('poll:close', (payload: { pollId?: string }) => {
+        if (user.role !== 'admin') return;
+        const meetingId = this.socketToRoom.get(socket.id);
+        if (!meetingId) return;
+        const room = this.rooms.get(meetingId);
+        if (!room) return;
+
+        const pollId = sanitizeText(payload?.pollId, 64);
+        const poll = room.polls.find((p) => p.id === pollId);
+        if (!poll || poll.closed) return;
+
+        poll.closed = true;
+        this.io.to(meetingId).emit('poll:updated', { poll });
       });
 
       // --- Raise Hand ---
